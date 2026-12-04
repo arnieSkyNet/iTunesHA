@@ -1,6 +1,6 @@
 # Repository and release management
 
-The intended private repository is [arnieSkyNet/iTunesHA](https://github.com/arnieSkyNet/iTunesHA), with main as the default branch. Use HTTPS with Git Credential Manager and an authenticated owner session. Keep credential storage in the platform manager. Keep tokens out of URLs, local notes and repository configuration. Confirm the authenticated account and private visibility before first push.
+The private repository is [arnieSkyNet/iTunesHA](https://github.com/arnieSkyNet/iTunesHA). GitHub verified private visibility and main as the default branch on 04/12/2026. The audited 0.1.0 preparation commit is 8e9c01d. Use HTTPS with Git Credential Manager and an authenticated owner session. Keep credential storage in the platform manager. Keep tokens out of URLs, local notes and repository configuration. Confirm the authenticated account and private visibility before first push.
 
 The ignored reference directory is local-only and contains the production archive and full operational notes. A fresh clone contains publication-safe documents. See [AGENTS.md](AGENTS.md) for the permanent source and evidence boundary.
 
