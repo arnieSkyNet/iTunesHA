@@ -1,0 +1,7 @@
+# Deployment and rollback
+
+Use existing authorised, host-key-verified SSH access. Keep identities and trust material outside the repository. Run UI Automation in the signed-in user session with limited privileges. Document site-specific commands, account and host settings in the ignored local archive.
+
+After approval, stage a versioned, hash-verified x86 build alongside the current installation. Check the interactive worker's readiness where applicable. Canary a single existing route before promotion. Preserve automation device identities, routing, caller timeouts and existing startup and shutdown safeguards. Keep a compatibility entry point until all callers are verified.
+
+On regression, stop admitting candidate work, reconcile any uncertain speaker selection and confirm the candidate worker has exited before restoring the approved pre-migration baseline and caller mappings. Verify playback, speakers and lifecycle canaries. Preserve the complete speaker-capable baseline for rollback.
