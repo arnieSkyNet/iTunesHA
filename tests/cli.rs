@@ -34,6 +34,8 @@ fn deferred_or_malformed_requests_fail_before_itunes() {
         &["speaker=example", "action=Play"][..],
         &["--check-playlist"],
         &["--check-playlist", "Example", "action=Play"],
+        &["--check-com", "action=Play"],
+        &["--attach-only", "action=Play"],
     ] {
         let output = cli(args);
         assert_eq!(output.status.code(), Some(2));

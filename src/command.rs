@@ -8,6 +8,7 @@ pub enum Command {
     Transport(Transport),
     PlayPlaylist(String),
     CheckPlaylist(String),
+    CheckCom { attach_only: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,11 @@ pub fn parse(args: &[OsString]) -> Result<Command, ParseError> {
     match args.as_slice() {
         ["--help"] => return Ok(Command::Help),
         ["--version"] => return Ok(Command::Version),
+        ["--check-com"] => return Ok(Command::CheckCom { attach_only: false }),
+        ["--check-com", "--attach-only"] => return Ok(Command::CheckCom { attach_only: true }),
+        _ if args.contains(&"--check-com") || args.contains(&"--attach-only") => {
+            return Err(ParseError::InvalidProbe);
+        }
         ["--check-playlist", name] if !name.is_empty() => {
             return Ok(Command::CheckPlaylist((*name).into()));
         }
@@ -140,6 +146,14 @@ mod tests {
     #[test]
     fn probe_and_speaker_requests_cannot_fall_through_to_playback() {
         assert_eq!(
+            parse_strings(&["--check-com"]),
+            Ok(Command::CheckCom { attach_only: false })
+        );
+        assert_eq!(
+            parse_strings(&["--check-com", "--attach-only"]),
+            Ok(Command::CheckCom { attach_only: true })
+        );
+        assert_eq!(
             parse_strings(&["--check-playlist", "Evening Mix"]),
             Ok(Command::CheckPlaylist("Evening Mix".into()))
         );
@@ -147,6 +161,9 @@ mod tests {
             &["--check-playlist"][..],
             &["--check-playlist", ""],
             &["--check-playlist", "Name", "action=Play"],
+            &["--check-com", "action=Play"],
+            &["--attach-only", "action=Play"],
+            &["--check-com", "--attach-only", "playlist=Name"],
         ] {
             assert_eq!(parse_strings(args), Err(ParseError::InvalidProbe));
         }

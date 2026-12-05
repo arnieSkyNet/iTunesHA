@@ -9,10 +9,12 @@ use command::{Command, ParseError};
 const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha \"playlist=NAME\"
        itunesha --check-playlist NAME
+       itunesha --check-com [--attach-only]
        itunesha --help | --version
 
-Pause toggles playback. --check-playlist looks up a name in an already running
-iTunes instance without launching iTunes, revealing the playlist or playing it.";
+Pause toggles playback. --check-playlist looks up a name without activation.
+--check-com reads Version and PlayerState. COM activation can start iTunes.
+Use --check-com --attach-only to query the running-object table without activation.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -23,7 +25,9 @@ fn main() -> ExitCode {
                 ParseError::UnsupportedSpeaker => {
                     "Speaker selection is unavailable in this version."
                 }
-                ParseError::InvalidProbe => "Usage: itunesha --check-playlist NAME",
+                ParseError::InvalidProbe => {
+                    "Use --check-playlist NAME or --check-com [--attach-only] as a standalone command."
+                }
                 ParseError::InvalidUnicode => "Arguments must be valid Unicode.",
             };
             eprintln!("itunesha: {message}");

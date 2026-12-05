@@ -1,13 +1,16 @@
 use std::ptr::null_mut;
+use std::time::Instant;
 
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS};
 use windows::Win32::System::Com::{
     CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize, DISPATCH_FLAGS, DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPATCH_PROPERTYPUT,
     DISPPARAMS, IDispatch,
 };
 use windows::Win32::System::Ole::{DISPID_PROPERTYPUT, GetActiveObject};
+use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Variant::{VT_DISPATCH, VT_EMPTY, VT_NULL, VT_UNKNOWN};
-use windows::core::{GUID, IUnknown, Interface, PCWSTR, VARIANT};
+use windows::core::{BSTR, GUID, IUnknown, Interface, PCWSTR, VARIANT, w};
 
 use crate::command::{Command, Transport};
 
@@ -17,28 +20,116 @@ const LOCALE_USER_DEFAULT: u32 = 0x0400;
 
 pub fn run(command: Command) -> Result<(), String> {
     let _apartment = Apartment::enter()?;
-    let check_only = matches!(command, Command::CheckPlaylist(_));
-    let app = if check_only {
-        attach()?
-    } else {
-        // SAFETY: COM is initialised on this thread. The class provides IDispatch.
-        unsafe { CoCreateInstance(&ITUNES_CLASS, None::<&IUnknown>, CLSCTX_LOCAL_SERVER) }
-            .map_err(|error| com_error("Activate iTunes", error))?
-    };
     match command {
-        Command::Transport(action) => transport(&app, action),
-        Command::PlayPlaylist(name) | Command::CheckPlaylist(name) => {
+        Command::CheckCom { attach_only } => check_com(attach_only),
+        Command::CheckPlaylist(name) => {
+            lookup_playlist(&attach()?, &name)?;
+            println!("Playlist found: {name:?}");
+            Ok(())
+        }
+        Command::Transport(action) => transport(&activate(activation_method()?)?, action),
+        Command::PlayPlaylist(name) => {
+            let app = activate(activation_method()?)?;
             let playlist = lookup_playlist(&app, &name)?;
-            if check_only {
-                println!("Playlist found: {name:?}");
-                return Ok(());
-            }
             dispatch(&playlist, "Reveal", DISPATCH_METHOD, None)?;
             dispatch(&playlist, "PlayFirstTrack", DISPATCH_METHOD, None)?;
             Ok(())
         }
         _ => unreachable!("Only COM commands reach the iTunes adapter"),
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActivationMethod {
+    ClassicProgId,
+    KnownClsid,
+}
+
+impl ActivationMethod {
+    fn label(self) -> &'static str {
+        match self {
+            Self::ClassicProgId => "classic-progid",
+            Self::KnownClsid => "known-clsid",
+        }
+    }
+}
+
+fn activation_method() -> Result<ActivationMethod, String> {
+    let mut value = [0u16; 64];
+    let mut bytes = size_of_val(&value) as u32;
+    // SAFETY: The buffers are valid for the call and the operation only reads HKCR.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CLASSES_ROOT,
+            w!("iTunes.Application\\CLSID"),
+            PCWSTR::null(),
+            RRF_RT_REG_SZ,
+            None,
+            Some(value.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    match status {
+        ERROR_SUCCESS => select_activation(Some(&String::from_utf16_lossy(
+            &value[..value
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(value.len())],
+        ))),
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => select_activation(None),
+        error => Err(format!(
+            "Read iTunes.Application CLSID: Win32 error {}",
+            error.0
+        )),
+    }
+}
+
+fn select_activation(registered: Option<&str>) -> Result<ActivationMethod, String> {
+    match registered {
+        None => Ok(ActivationMethod::KnownClsid),
+        Some(value) if value.eq_ignore_ascii_case(&format!("{{{ITUNES_CLASS:?}}}")) => {
+            Ok(ActivationMethod::ClassicProgId)
+        }
+        Some(_) => Err("The iTunes.Application ProgID maps to an unexpected CLSID.".into()),
+    }
+}
+
+fn activate(method: ActivationMethod) -> Result<IDispatch, String> {
+    // SAFETY: COM is initialised on this thread. Use the iTunes EXE server class.
+    let object: IUnknown =
+        unsafe { CoCreateInstance(&ITUNES_CLASS, None::<&IUnknown>, CLSCTX_LOCAL_SERVER) }
+            .map_err(|error| {
+                com_error(&format!("Activate iTunes via {}", method.label()), error)
+            })?;
+    object
+        .cast()
+        .map_err(|error| com_error("Get iTunes IDispatch", error))
+}
+
+fn check_com(attach_only: bool) -> Result<(), String> {
+    let start = Instant::now();
+    let method = if attach_only {
+        None
+    } else {
+        Some(activation_method()?)
+    };
+    let selection = start.elapsed();
+    let (label, app) = match method {
+        Some(method) => (method.label(), activate(method)?),
+        None => ("attach-only", attach()?),
+    };
+    let connected = start.elapsed();
+    let version = BSTR::try_from(&dispatch(&app, "Version", DISPATCH_PROPERTYGET, None)?)
+        .map_err(|error| com_error("Read Version as text", error))?;
+    let state = i32::try_from(&dispatch(&app, "PlayerState", DISPATCH_PROPERTYGET, None)?)
+        .map_err(|error| com_error("Read PlayerState as integer", error))?;
+    println!(
+        "method={label} version={version} player_state={state} selection_us={} connection_us={} reads_us={}",
+        selection.as_micros(),
+        (connected - selection).as_micros(),
+        (start.elapsed() - connected).as_micros(),
+    );
+    Ok(())
 }
 
 struct Apartment;
@@ -64,7 +155,7 @@ fn attach() -> Result<IDispatch, String> {
     let mut object = None;
     // SAFETY: COM is initialised and object is a valid IUnknown out parameter.
     unsafe { GetActiveObject(&ITUNES_CLASS, None, &mut object) }
-        .map_err(|error| com_error("Attach to running iTunes for playlist check", error))?;
+        .map_err(|error| com_error("Attach to running iTunes", error))?;
     object
         .ok_or("Running iTunes did not return a COM object.")?
         .cast()
@@ -195,6 +286,17 @@ fn com_error(context: &str, error: windows::core::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activation_uses_valid_classic_mapping_or_known_class_when_absent() {
+        assert_eq!(
+            select_activation(Some("{dc0c2640-1415-4644-875c-6f4d769839ba}")),
+            Ok(ActivationMethod::ClassicProgId)
+        );
+        assert_eq!(select_activation(None), Ok(ActivationMethod::KnownClsid));
+        assert!(select_activation(Some("")).is_err());
+        assert!(select_activation(Some("{00000000-0000-0000-0000-000000000000}")).is_err());
+    }
 
     #[test]
     fn empty_result_is_a_missing_object() {

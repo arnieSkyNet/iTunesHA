@@ -1,6 +1,6 @@
 # iTunesHA workspace
 
-iTunesHA is at 0.1.2. The authorised Rust scope is command-line playback and playlist control. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
+iTunesHA is at 0.1.3. The current authorised implementation scope is COM connection selection and read-only COM diagnostics. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
 
 ## Permanent Git boundary
 
