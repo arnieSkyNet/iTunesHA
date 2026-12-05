@@ -1,6 +1,6 @@
 # iTunesHA workspace
 
-iTunesHA is in the 0.1.0 preparation stage. Implementation, dependency installation, production tests, configuration changes and deployment require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
+iTunesHA is at 0.1.1. The authorised Rust scope is command-line playback and playlist control. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
 
 ## Permanent Git boundary
 

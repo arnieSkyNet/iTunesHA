@@ -1,6 +1,6 @@
 # Architecture proposal
 
-Build a PE32 executable for Windows 10 x86 using the i686-pc-windows-msvc target. Qualify a short-lived CLI that talks to the signed-in iTunes player via COM. Compare a one-shot interactive worker and a resident limited-user agent for speakers. The remote shell and the iTunes desktop can be in different Windows sessions.
+Version 0.1.1 separates command parsing and process exit handling from a synchronous iTunes COM adapter. The adapter uses a thread-owned STA and late-bound IDispatch. Both MSVC architectures share the same code, with Windows bindings supplying the target ABI. The read-only playlist probe attaches through the Running Object Table. Playback requests use normal local COM activation and rely on the existing Windows session and COM configuration. The remote shell and iTunes desktop can be in different sessions. Compare a one-shot interactive worker and a resident limited-user agent for future speaker handling.
 
 The resident option would use typed, bounded requests over a local named pipe with an explicit access policy, session validation and rejection of remote pipe clients. Give COM and UI Automation explicit thread ownership, acquire fresh menu controls per request, serialise mutations and revalidate after session or player changes. Treat uncertain completion separately from a safe pre-dispatch failure. Use a bounded recovery journal for speaker mutations and prevent replay of non-idempotent commands. Keep install, configuration and state paths independent of the interactive profile name.
 
