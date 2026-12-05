@@ -35,6 +35,6 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo test --locked --target i686-pc-windows-msvc
 ```
 
-Both release builds and automated test suites passed. Use the PE32 x86 binary on 32-bit Windows 10 and the PE32+ x64 binary on 64-bit Windows. Both binaries import the Microsoft Visual C++ runtime (VCRUNTIME140 and Universal CRT). The main executable can probe live COM Version and PlayerState. Play, Pause toggle and resume were verified on 32-bit desktop iTunes. Live transport on the x64 Store installation, playlist lookup and audible playback qualification remain pending. Speaker selection and a persistent interactive agent are deferred.
+Both release builds and automated test suites passed. Use the PE32 x86 binary on 32-bit Windows 10 and the PE32+ x64 binary on 64-bit Windows. Both binaries import the Microsoft Visual C++ runtime (VCRUNTIME140 and Universal CRT). The main executable can probe live COM Version and PlayerState. Play, Pause toggle and resume were verified on 32-bit desktop and 64-bit Store iTunes. Live playlist lookup and audible playback qualification remain pending. Speaker selection and a persistent interactive agent are deferred.
 
 See the [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [test requirements](TESTING.md), [deployment and rollback](DEPLOYMENT.md) and [repository policy](REPOSITORY.md).
