@@ -14,3 +14,9 @@ Validate existing HA Bridge and voice routine behaviour, cold boot and checkpoin
 4. Qualify Reveal, PlayFirstTrack, Pause in both playback states, track changes and Shuffle using a separate test iTunes library on an isolated VM, or an expressly approved maintenance window. Check empty, duplicate and missing playlists. Observe audible playback separately from the CLI's success. Clean up only the candidate artifacts after the approved test.
 
 On the development host, automated tests cover argument selection, safe no-ops, CLI exit handling and Automation variants used for a missing object. They exercise no live playback.
+
+## 0.1.2 verification
+
+- Both architectures passed all nine automated tests, Clippy with warnings denied and formatting checks. MSVC inspection reported PE32 machine 0x014C for x86 and PE32+ machine 0x8664 for x64. Both are Windows console executables and import OLE32, OleAut32, the Visual C++ runtime and the Universal CRT.
+- The staged x86 executable matched its development build hash and returned its version on a 32-bit Windows 10 guest. The SSH client process and the running player were in different sessions. Each attach-only probe returned MK_E_UNAVAILABLE (0x800401E3) from GetActiveObject before lookup. The player's process identity was unchanged. The observed probe durations measure process startup and failed attachment. Successful lookup and playback latency remain unmeasured.
+- The unavailable object leaves ordinary, Smart and missing-playlist behaviour unverified against the running player. A saved library export can help select test cases. Its contents represent the export time. If attachment still fails from the existing interactive desktop, validate lookup in an isolated VM where controlled COM activation is safe.

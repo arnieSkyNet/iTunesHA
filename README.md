@@ -1,6 +1,6 @@
 # iTunesHA
 
-iTunesHA **0.1.1** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
+iTunesHA **0.1.2** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
 
 ```powershell
 itunesha.exe action=Play
@@ -22,8 +22,9 @@ Build on Windows with Rust, the MSVC linker for the target architecture and a Wi
 cargo build --locked --release --target x86_64-pc-windows-msvc
 cargo build --locked --release --target i686-pc-windows-msvc
 cargo test --locked --target x86_64-pc-windows-msvc
+cargo test --locked --target i686-pc-windows-msvc
 ```
 
-The x64 build and automated tests have run on the development host. The x64 release imports the Microsoft Visual C++ runtime. Check runtime imports and availability for the x86 release before running it on a Windows 10 guest. The Rust i686 standard-library target is required before building the primary x86 executable. Live iTunes interoperability and audible playback are pending. Speaker selection and a persistent interactive agent are deferred.
+Both release builds and automated test suites passed. Use the PE32 x86 binary on 32-bit Windows 10 and the PE32+ x64 binary on 64-bit Windows. Both binaries import the Microsoft Visual C++ runtime (VCRUNTIME140 and Universal CRT). The x86 binary ran on the test guest, where the SSH playlist probes stopped at COM attachment. Live playlist lookup, transport and audible playback remain pending. Speaker selection and a persistent interactive agent are deferred.
 
 See the [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [test requirements](TESTING.md), [deployment and rollback](DEPLOYMENT.md) and [repository policy](REPOSITORY.md).
