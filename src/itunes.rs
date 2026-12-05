@@ -27,7 +27,7 @@ pub fn run(command: Command) -> Result<(), String> {
             println!("Playlist found: {name:?}");
             Ok(())
         }
-        Command::Transport(action) => transport(&activate(activation_method()?)?, action),
+        Command::Transport(action) => run_transport(action),
         Command::PlayPlaylist(name) => {
             let app = activate(activation_method()?)?;
             let playlist = lookup_playlist(&app, &name)?;
@@ -36,6 +36,25 @@ pub fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         _ => unreachable!("Only COM commands reach the iTunes adapter"),
+    }
+}
+
+fn run_transport(action: Transport) -> Result<(), String> {
+    let trace = matches!(action, Transport::Play | Transport::TogglePlayback)
+        && std::env::var_os("ITUNESHA_TIMING").is_some_and(|value| value == "1");
+    let connection = trace.then(Instant::now);
+    let app = activate(activation_method()?)?;
+    if let Some(connection) = connection {
+        let connection_us = connection.elapsed().as_micros();
+        let command = Instant::now();
+        let result = transport(&app, action);
+        eprintln!(
+            "connection_us={connection_us} command_us={}",
+            command.elapsed().as_micros()
+        );
+        result
+    } else {
+        transport(&app, action)
     }
 }
 
