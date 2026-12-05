@@ -1,6 +1,6 @@
 # iTunesHA workspace
 
-iTunesHA is at 0.1.4. The current authorised scope is Play, Pause and resume qualification, including optional timing. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
+iTunesHA is at 0.1.5. The current authorised scope is Next and Previous qualification, including optional timing and Play/Pause/resume regression testing. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
 
 ## Permanent Git boundary
 

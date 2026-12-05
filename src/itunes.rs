@@ -40,8 +40,10 @@ pub fn run(command: Command) -> Result<(), String> {
 }
 
 fn run_transport(action: Transport) -> Result<(), String> {
-    let trace = matches!(action, Transport::Play | Transport::TogglePlayback)
-        && std::env::var_os("ITUNESHA_TIMING").is_some_and(|value| value == "1");
+    let trace = matches!(
+        action,
+        Transport::Play | Transport::TogglePlayback | Transport::Next | Transport::Previous
+    ) && std::env::var_os("ITUNESHA_TIMING").is_some_and(|value| value == "1");
     let connection = trace.then(Instant::now);
     let app = activate(activation_method()?)?;
     if let Some(connection) = connection {

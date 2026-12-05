@@ -1,6 +1,6 @@
 # iTunesHA
 
-iTunesHA **0.1.4** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
+iTunesHA **0.1.5** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
 
 ```powershell
 itunesha.exe action=Play
@@ -16,7 +16,9 @@ itunesha.exe --check-com --attach-only
 
 Pause toggles playback in either direction. To resume explicitly, use action=Play. Literal action=Resume is a legacy no-op. The playlist command accepts ordinary and Smart Playlists by name. It reports a missing playlist on stderr with exit 1 before revealing a playlist or issuing a playback command. The read-only lookup attaches to an existing COM object and exits with an error if the running object is unavailable to the caller. Successful transport and playlist play commands are silent. See the [compatibility inventory](SOURCE-INVENTORY.md) for argument precedence, no-ops and exit codes.
 
-Set the ITUNESHA_TIMING environment variable to 1 for a Play or Pause invocation to print separate connection and command timings in microseconds on stderr. Successful commands are silent by default.
+Set the ITUNESHA_TIMING environment variable to 1 for a Play, Pause, Next or Previous invocation to print separate connection and command timings in microseconds on stderr. Successful commands are silent by default.
+
+Next and Previous call the same iTunes COM methods as the legacy runner. They leave track selection and playback state transitions to iTunes. Navigation can update playback-history metadata as an iTunes side effect, even from a paused state. Use an isolated library for further navigation qualification where production history must stay unchanged.
 
 ## Checking COM connectivity
 
