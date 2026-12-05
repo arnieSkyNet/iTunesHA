@@ -1,6 +1,6 @@
 # iTunesHA
 
-iTunesHA **0.1.5** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
+iTunesHA **0.1.6** is a standalone Windows command-line application for controlling desktop iTunes through COM. The primary qualification target is Windows 10 x86. The same Rust source supports i686-pc-windows-msvc and x86_64-pc-windows-msvc.
 
 ```powershell
 itunesha.exe action=Play
@@ -18,7 +18,7 @@ Pause toggles playback in either direction. To resume explicitly, use action=Pla
 
 Set the ITUNESHA_TIMING environment variable to 1 for a Play, Pause, Next or Previous invocation to print separate connection and command timings in microseconds on stderr. Successful commands are silent by default.
 
-Next and Previous call the same iTunes COM methods as the legacy runner. They leave track selection and playback state transitions to iTunes. Navigation can update playback-history metadata as an iTunes side effect, even from a paused state. Use an isolated library for further navigation qualification where production history must stay unchanged.
+Next and Previous call the same iTunes COM methods as the legacy runner. They leave track selection and playback state transitions to iTunes. Navigation can update playback history as an iTunes side effect, including from a paused state.
 
 ## Checking COM connectivity
 
@@ -37,6 +37,6 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo test --locked --target i686-pc-windows-msvc
 ```
 
-Both release builds and automated test suites passed. Use the PE32 x86 binary on 32-bit Windows 10 and the PE32+ x64 binary on 64-bit Windows. Both binaries import the Microsoft Visual C++ runtime (VCRUNTIME140 and Universal CRT). The main executable can probe live COM Version and PlayerState. Play, Pause toggle and resume were verified on 32-bit desktop and 64-bit Store iTunes. Live playlist lookup and audible playback qualification remain pending. Speaker selection and a persistent interactive agent are deferred.
+Both release builds and automated test suites passed. Use the PE32 x86 binary on 32-bit Windows 10 and the PE32+ x64 binary on 64-bit Windows. Both binaries import the Microsoft Visual C++ runtime (VCRUNTIME140 and Universal CRT). The main executable can probe live COM Version and PlayerState. The live matrix verified transport, Shuffle and ordinary and Smart Playlist playback on 32-bit desktop and 64-bit Store iTunes. COM read-back verified playback state, track identity and playhead movement. Audible output was outside the matrix. Speaker selection and a persistent interactive agent are deferred.
 
 See the [architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [test requirements](TESTING.md), [deployment and rollback](DEPLOYMENT.md) and [repository policy](REPOSITORY.md).

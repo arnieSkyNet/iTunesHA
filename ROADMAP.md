@@ -8,6 +8,7 @@
 | 0.1.3 | Qualify classic and packaged COM activation through the main executable with live read-only property checks. |
 | 0.1.4 | Qualify Play, Pause toggle and resume, with separate COM connection and command timings. |
 | 0.1.5 | Add optional navigation timings and qualify Next and Previous. Further live tests require an isolated library after a playback-history side effect on the first case. |
+| 0.1.6 | Qualify all implemented transport, playlist and error paths on x86 desktop and x64 Store iTunes. |
 | 0.2.x | Prototype x86 interactive UI Automation. Compare a one-shot worker and resident agent. |
 | 0.3.x | If justified, add local IPC, readiness, recovery and a compatibility adapter. |
 | 0.9.x | Rehearse canaries, deployment and rollback. Validate automation and audio end to end. |

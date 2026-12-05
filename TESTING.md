@@ -40,3 +40,22 @@ The 0.1.4 x86 live sequence passed with the candidate and the original runner. C
 The legacy Next and Previous commands call NextTrack and PreviousTrack respectively. Keep those mappings and leave restart, track changes and playback transitions to iTunes. PreviousTrack is distinct from BackTrack, which the iTunes COM reference describes as restarting the current track or going back when already at its start. [iTunes COM reference](https://documentation.help/iTunesCOM/interfaceIiTunes.html)
 
 Both native builds and ten automated tests per architecture passed for 0.1.5, including the existing Play, Pause and Resume argument regressions. On x64 Store iTunes, Next from paused advanced to the next track and stayed paused. Previous from that track's start returned to the original track and stayed paused. The original playhead was restored and verified. The playback-history check detected a freshly updated skip timestamp during this sequence, so the remaining live tests were stopped without attempting to edit history. Playing cases, Previous later in a track, live regressions, x86 navigation and the legacy timing comparison remain pending. Use an isolated library before running further navigation tests under a no-metadata-changes requirement.
+
+## 0.1.6 live matrix
+
+The following results apply to the two tested installations. The x86 comparison used the original script in a separate working directory, with its log confined there.
+
+| Case | Observed result |
+| --- | --- |
+| COM activation | The classic x86 and packaged x64 routes both returned Version and PlayerState. |
+| Attach-only COM and playlist diagnostics | Both returned MK_E_UNAVAILABLE and exit 1 before inspecting playlists. The running player was unaffected. |
+| Play, Pause and resume | COM observed progress when playing and a stable playhead when paused. Pause toggled in either direction. Play resumed the same track from its paused position. Literal Resume was a no-op. |
+| Next and Previous | Both moved one track in the expected direction and preserved playing or paused state. Previous did so at both 0 and 45 seconds. The x86 legacy route matched. |
+| Shuffle | Toggled on and back off with an unchanged track and paused position. The x86 legacy route matched. |
+| Ordinary and Smart Playlist playback | Selected the expected playlist and played a verified member. The x86 legacy runner started the same track for each list, including the fixed-name Smart Playlist. COM collection order can differ from the order used by PlayFirstTrack. |
+| Missing playlist | The Rust CLI returned exit 1 with a specific error and left playback unchanged even when a Play argument accompanied it. The legacy batch invocation returned 0 and left playback unchanged. |
+| Invalid and ignored arguments | Malformed diagnostic requests and deferred speaker requests returned exit 2 without a mutation. Unknown or wrongly cased actions, song precedence and the last empty action remained no-ops. Help and version returned 0. |
+
+The original track, playhead, playback context, paused state and shuffle setting were read back after testing on each player. Normal playback history was permitted during the exercise. No deliberate library edits were used in the matrix. No compatibility change to the transport or playlist dispatch code was needed.
+
+In the measured x86 guest runs, Next/Previous process wall time was approximately 360?1,253 ms for Rust and 519?806 ms for the original. Shuffle took 234?263 ms and 386?438 ms respectively. The measured playlist calls overlapped in wall time. Rust timing output separates transport invocation from COM connection. Process wall time includes startup and excludes SSH. Sample times vary with the operation and iTunes state.
