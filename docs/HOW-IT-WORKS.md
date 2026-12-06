@@ -30,7 +30,7 @@ Run iTunesHA directly from a shell or use optional voice automation. In the diag
 
 ![A navigation routine runs the configured command over SSH via HA Bridge. iTunesHA calls COM to move to the next or previous track.](images/next-previous.svg)
 
-The candidate exposes explicit DACP qualification commands for Next and Previous. Live parity remains open. The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
+The candidate exposes explicit DACP qualification commands for Next and Previous. The classic Windows x86 iTunes host reported a different post-command state from Windows COM when navigating from pause. The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
 
 ## Shuffle
 

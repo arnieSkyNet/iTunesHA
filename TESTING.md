@@ -4,8 +4,31 @@
 
 - Debian 13 x86_64 built the native release. Formatting, Clippy with warnings denied and all 18 automated tests passed.
 - The ARM hard-float release linked against a Bookworm sysroot and used no glibc symbol version newer than 2.34. The staged executable returned version 0.3.0 on a Raspberry Pi 3 B+ with 32-bit Bookworm, and its SHA-256 matched the cross-build. ARMv7 Clippy passed, and all 15 unit tests and CLI smoke checks passed on the Pi.
-- Both Linux clients reached the iTunes information endpoint over HTTP. That endpoint is unauthenticated. Both clients started their PIN callback listener and DNS-SD publication. Fresh PIN acceptance and live DACP command parity remain pending.
-- The previously reported CLI time of approximately 208293 milliseconds is separate from the shorter recorded CLI samples below. Its test conditions need confirmation. The 68-second audible baseline and 13-second target require a supervised measurement taken independently of HTTP completion and output read-back.
+- Both Linux clients reached the iTunes information endpoint over HTTP. That endpoint is unauthenticated. Both clients started their PIN callback listener and DNS-SD publication. The native Linux results below cover fresh pairing and authenticated testing.
+
+## v0.3.0 native Linux live qualification
+
+The fresh Linux pairing survived repeated client process exits and authenticated sessions. The profile directory and credential file were owner-only. The client discovered four outputs on the classic Windows x86 iTunes host.
+
+| Case | Native Linux observation |
+| --- | --- |
+| Play and Pause | Play resumed the original track. The reported playhead advanced after startup. Pause toggled in both directions. |
+| Next and Previous | Each moved one track in the tested queue and preserved playing state when starting from playback. From paused, the commands reported player state 2, whereas the Windows compatibility tests preserved paused state. Keep the explicit DACP qualification route while paused parity is open. |
+| Shuffle | The reported property toggled and was restored on the original track. Behaviour across other ordinary and Smart Playlist contexts remains open. |
+| Ordinary and Smart Playlists | Paired DAAP database and current-database container listing each returned HTTP 403. Current-queue metadata returned HTTP 200. Native named playlist commands returned exit 1. Both playlist types remain available on the Windows COM route. |
+| Speakers | Exclusive and multiple selection, add and remove, alias and group no-ops, concurrent repeated selections, unknown names and final-output rejection passed. One exclusive switch preserved the reported playing track and playback state. |
+| Recovery | A loopback server held a synthetic pairing, then dropped a Next reply, refused a new connection and restarted. The CLI reported the uncertain outcome, sent Next once, and recovered on a subsequent read. Live iTunes server restart remains open. |
+
+The transport tests restored the original playback identity, paused playhead and shuffle. The paused output test restored the original selection and both reported volume readings. In the playing test, restoring the original output and paused playhead left a different reported master level and one different per-output value, including on delayed read-back. The test sent no volume writes. Apple Remote comparison and exact volume restoration in this case remain open.
+
+| Speaker operation | CLI wall time | Selection HTTP | Through verified read-back |
+| --- | ---: | ---: | ---: |
+| Add second output while paused | 237.50 ms | 221.65 ms | 225.88 ms |
+| Select alternate output while paused | 69.02 ms | 14.86 ms | 56.69 ms |
+| Exclusive switch while playing | 327.00 ms | 267.55 ms | 310.04 ms |
+| Restore original output after pause | 97.21 ms | 33.23 ms | 83.55 ms |
+
+The table contains individual native Linux samples. Audible activation still requires a listener. The owner-reported complete CLI measurement was 208,293 ms, the audible baseline was 68 seconds and the audible target is 13 seconds.
 
 ## v0.3.0 direct DACP qualification
 
@@ -98,7 +121,7 @@ Both native MSVC targets passed formatting, Clippy with all warnings denied and 
 
 The existing COM transport uses the same adapter. Regression runs covered Play and Pause in both starting states, resume via Play, the literal Resume no-op, Next and Previous, shuffle, ordinary and Smart Playlists, diagnostic failures and invalid arguments.
 
-On the classic guest, per-process Next and Previous times overlapped between Rust (about 0.50â€“2.06 s) and VBScript (about 0.54â€“1.54 s). The two measured Rust shuffle samples were 99â€“142 ms versus 303â€“361 ms for the original. These measurements include process startup and exclude SSH transport. They describe the observed samples and do not isolate installation or system load effects.
+On the classic guest, per-process Next and Previous times overlapped between Rust (about 0.50–2.06 s) and VBScript (about 0.54–1.54 s). The two measured Rust shuffle samples were 99–142 ms versus 303–361 ms for the original. These measurements include process startup and exclude SSH transport. They describe the observed samples and do not isolate installation or system load effects.
 
 The private local HA Bridge migration fixture verified dry run, backup, targeting, read-back and rollback with simulated API responses. No production bridge write was exercised.
 

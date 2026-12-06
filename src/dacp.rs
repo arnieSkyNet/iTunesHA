@@ -755,7 +755,7 @@ mod tests {
             |credential| {
                 let mut client = Client::login(credential).unwrap();
                 assert_eq!(client.control("getspeakers", "", true).unwrap(), b"read");
-                let error = client.transport(Transport::Play).unwrap_err();
+                let error = client.transport(Transport::Next).unwrap_err();
                 assert!(error.contains("outcome is unverified"));
                 client.close();
             },
@@ -765,7 +765,7 @@ mod tests {
             "/ctrl-int/1/getspeakers?",
             "/login?",
             "/ctrl-int/1/getspeakers?",
-            "/ctrl-int/1/play?",
+            "/ctrl-int/1/nextitem?",
             "/logout?",
         ]) {
             assert!(request.starts_with(&format!("GET {expected}")));
