@@ -4,7 +4,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::Win32::Foundation::{CloseHandle, HLOCAL, LocalFree, VARIANT_BOOL};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_FILE_NOT_FOUND, HLOCAL, LocalFree, VARIANT_BOOL,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
@@ -101,16 +103,17 @@ impl Drop for Apartment {
     }
 }
 
-fn current_sid() -> Result<String, String> {
+pub fn current_sid() -> Result<String, String> {
+    // SAFETY: This pseudohandle identifies this process.
+    token_sid(unsafe { GetCurrentProcess() })
+}
+
+pub fn token_sid(process: windows::Win32::Foundation::HANDLE) -> Result<String, String> {
     // SAFETY: TokenUser lives in an aligned buffer for both calls, and the SID is
     // converted before releasing that buffer. Both Win32 resources are freed.
     unsafe {
         let mut token = Default::default();
-        scheduler(OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_QUERY,
-            &mut token,
-        ))?;
+        scheduler(OpenProcessToken(process, TOKEN_QUERY, &mut token))?;
         let mut length = 0;
         let _ = GetTokenInformation(token, TokenUser, None, 0, &mut length);
         let mut buffer = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
@@ -162,6 +165,9 @@ fn create_private_directory(path: &Path, sid: &str) -> Result<(), String> {
 
 pub fn dispatch(directory: &Path, operation: DesktopOperation) -> Result<Report, String> {
     let _span = timing::span("dispatch");
+    if let Some(report) = crate::speaker_agent::try_speakers(&operation)? {
+        return Ok(report);
+    }
     if session()? != 0 {
         return run_desktop(directory, operation, None);
     }
@@ -232,6 +238,44 @@ fn write_new(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
     io(file.sync_all())
 }
 
+fn register_task(
+    service: &ITaskService,
+    folder: &ITaskFolder,
+    name: &BSTR,
+    sid: &str,
+    executable: &str,
+    arguments: &str,
+    limit: &str,
+) -> Result<IRegisteredTask, String> {
+    // SAFETY: All Task Scheduler objects stay on their initialised COM thread.
+    unsafe {
+        let empty = VARIANT::default();
+        let task = scheduler(service.NewTask(0))?;
+        let principal = scheduler(task.Principal())?;
+        scheduler(principal.SetUserId(&BSTR::from(sid)))?;
+        scheduler(principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN))?;
+        scheduler(principal.SetRunLevel(TASK_RUNLEVEL_LUA))?;
+        let settings = scheduler(task.Settings())?;
+        scheduler(settings.SetMultipleInstances(TASK_INSTANCES_IGNORE_NEW))?;
+        scheduler(settings.SetExecutionTimeLimit(&BSTR::from(limit)))?;
+        scheduler(settings.SetDisallowStartIfOnBatteries(VARIANT_BOOL(0)))?;
+        scheduler(settings.SetStopIfGoingOnBatteries(VARIANT_BOOL(0)))?;
+        let action: IExecAction =
+            scheduler(scheduler(scheduler(task.Actions())?.Create(TASK_ACTION_EXEC))?.cast())?;
+        scheduler(action.SetPath(&BSTR::from(executable)))?;
+        scheduler(action.SetArguments(&BSTR::from(arguments)))?;
+        scheduler(folder.RegisterTaskDefinition(
+            name,
+            &task,
+            TASK_CREATE.0,
+            &VARIANT::from(sid),
+            &empty,
+            TASK_LOGON_INTERACTIVE_TOKEN,
+            &empty,
+        ))
+    }
+}
+
 fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
     let executable = io(std::env::current_exe())?;
     let executable = executable
@@ -251,29 +295,15 @@ fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
         let folder = scheduler(service.GetFolder(&BSTR::from("\\")))?;
         drop(connection);
         let registration = timing::span("task_register");
-        let task = scheduler(service.NewTask(0))?;
-        let principal = scheduler(task.Principal())?;
-        scheduler(principal.SetUserId(&BSTR::from(sid)))?;
-        scheduler(principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN))?;
-        scheduler(principal.SetRunLevel(TASK_RUNLEVEL_LUA))?;
-        let settings = scheduler(task.Settings())?;
-        scheduler(settings.SetMultipleInstances(TASK_INSTANCES_IGNORE_NEW))?;
-        scheduler(settings.SetExecutionTimeLimit(&BSTR::from("PT65S")))?;
-        scheduler(settings.SetDisallowStartIfOnBatteries(VARIANT_BOOL(0)))?;
-        scheduler(settings.SetStopIfGoingOnBatteries(VARIANT_BOOL(0)))?;
-        let action: IExecAction =
-            scheduler(scheduler(scheduler(task.Actions())?.Create(TASK_ACTION_EXEC))?.cast())?;
-        scheduler(action.SetPath(&BSTR::from(executable)))?;
-        scheduler(action.SetArguments(&BSTR::from(format!("--speaker-worker {id}"))))?;
-        let registered = scheduler(folder.RegisterTaskDefinition(
+        let registered = register_task(
+            &service,
+            &folder,
             &name,
-            &task,
-            TASK_CREATE.0,
-            &VARIANT::from(sid),
-            &empty,
-            TASK_LOGON_INTERACTIVE_TOKEN,
-            &empty,
-        ))?;
+            sid,
+            executable,
+            &format!("--speaker-worker {id}"),
+            "PT65S",
+        )?;
         drop(registration);
         let result = (|| {
             let start = timing::span("task_run");
@@ -354,4 +384,91 @@ pub fn worker(id: &str, entered: Instant) -> Result<(), String> {
     let pending = job_path.join("result.pending");
     write_new(&pending, &result)?;
     io(fs::rename(pending, job_path.join("result.json")))
+}
+
+pub fn agent_command(args: &[std::ffi::OsString]) -> Option<Result<(), String>> {
+    let [command] = args else {
+        return None;
+    };
+    match command.to_str()? {
+        "--speaker-agent" => Some(crate::speaker_agent::serve()),
+        "--speaker-agent-status" => Some(crate::speaker_agent::status().map(|pid| match pid {
+            Some(pid) => println!("Speaker agent running (PID {pid})."),
+            None => println!("Speaker agent is not running."),
+        })),
+        "--start-speaker-agent" => Some(control_agent(start_agent)),
+        "--stop-speaker-agent" => Some(control_agent(crate::speaker_agent::stop)),
+        _ => None,
+    }
+}
+
+fn control_agent(action: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory.join("speakers.lock"), Duration::from_secs(75))?;
+    action()
+}
+
+fn start_agent() -> Result<(), String> {
+    if let Some(pid) = crate::speaker_agent::status()? {
+        println!("Speaker agent already running (PID {pid}).");
+        return Ok(());
+    }
+    let executable = io(std::env::current_exe())?;
+    let executable = executable
+        .to_str()
+        .ok_or("Agent executable path must be Unicode.")?;
+    let sid = current_sid()?;
+    // SAFETY: Runtime objects stay on this initialised COM thread and the task
+    // uses the caller's interactive token and the verified executable path.
+    unsafe {
+        let name = BSTR::from(format!(
+            "iTunesHA-Agent-{:032x}",
+            scheduler(CoCreateGuid())?.to_u128()
+        ));
+        scheduler(CoInitializeEx(None, COINIT_MULTITHREADED).ok())?;
+        let _apartment = Apartment;
+        let service: ITaskService =
+            scheduler(CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER))?;
+        let empty = VARIANT::default();
+        scheduler(service.Connect(&empty, &empty, &empty, &empty))?;
+        let folder = scheduler(service.GetFolder(&BSTR::from("\\")))?;
+        let task = register_task(
+            &service,
+            &folder,
+            &name,
+            &sid,
+            executable,
+            "--speaker-agent",
+            "PT0S",
+        )?;
+        let result: Result<u32, String> = (|| {
+            scheduler(task.Run(&empty))?;
+            let deadline = Instant::now() + START_WINDOW;
+            loop {
+                if let Some(pid) = crate::speaker_agent::status()? {
+                    return Ok(pid);
+                }
+                if Instant::now() >= deadline {
+                    return Err(
+                        "The interactive speaker agent did not start before the deadline.".into(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(125));
+            }
+        })();
+        if result.is_err() {
+            let _ = task.Stop(0);
+        }
+        // The running program survives removal of the triggerless registration.
+        if let Err(error) = folder.DeleteTask(&name, 0)
+            && error.code() != ERROR_FILE_NOT_FOUND.to_hresult()
+        {
+            return Err(format!(
+                "Could not remove the temporary agent launch task: {error}"
+            ));
+        }
+        let pid = result?;
+        println!("Speaker agent started (PID {pid}).");
+        Ok(())
+    }
 }

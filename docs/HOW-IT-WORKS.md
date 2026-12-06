@@ -1,4 +1,4 @@
-﻿# How iTunesHA works
+# How iTunesHA works
 
 [Back to the README](../README.md)
 
@@ -13,7 +13,7 @@
 
 You can invoke iTunesHA directly on Windows. The diagrams show an optional Alexa integration. An Alexa routine activates the virtual light bulb device for the corresponding iTunes command. Say the iTunes voice phrase and the routine handles the light bulb action. HA Bridge maps that action to a configured command. The diagrams illustrate SSH between separate hosts. The voice phrases and device actions shown are example mappings.
 
-The 32-bit deployment uses iTunesHA v0.2.0 for Play, Pause, Next, Previous and all three speaker commands. The Shuffle and Playlist diagrams illustrate optional configurations.
+The 32-bit deployment uses iTunesHA v0.2.1 for Play, Pause, Next, Previous and all three speaker commands. The Shuffle and Playlist diagrams illustrate optional configurations.
 
 ## Where the applications run
 
@@ -49,6 +49,6 @@ Quote the entire `playlist=NAME` argument when the name contains spaces. iTunesH
 
 ![A speaker routine dims a virtual light bulb to a configured preset. HA Bridge runs the command over SSH and iTunesHA reads and changes the iTunes AirPlay outputs using Windows UI Automation.](images/speaker-selection.svg)
 
-Speaker commands read the iTunes AirPlay panel with Windows UI Automation. The request resolves names, aliases and groups, checks the current selection, enables new outputs and then disables unwanted outputs. It reads back the result. From Session 0, the same executable uses an on-demand Windows task to reach the signed-in user's desktop.
+Speaker commands read the iTunes AirPlay panel with Windows UI Automation. The request resolves names, aliases and groups, checks the current selection, enables new outputs and then disables unwanted outputs. It reads back the result. From Session 0, an on-demand Windows task can reach the signed-in user's desktop. If the experimental agent was started separately, the same command can reach it through a local Windows named pipe. [Agent operation and fallback](SPEAKERS.md#experimental-speaker-agent)
 
 See the [speaker command reference](SPEAKERS.md) for command syntax, desktop requirements, JSON and recovery. [Back to the README](../README.md)

@@ -1,4 +1,9 @@
-﻿# Changelog
+# Changelog
+
+## 0.2.2
+
+- Add an opt-in interactive speaker agent, per-account named pipe and temporary launch command.
+- Keep the one-shot speaker route and add comparison timings for warm and cold requests.
 
 ## 0.2.1
 

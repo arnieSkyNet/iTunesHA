@@ -63,3 +63,19 @@ If discovery fails, check that the expected iTunes window is visible and no othe
 Set `ITUNESHA_TIMING=1` before starting the executable. Speaker commands write a JSON timing record to stderr and keep their normal stdout format. The parent trace includes request preparation and lock wait, job creation, scheduler connection, task registration and start, result wait and both cleanup phases. A Session 0 result also carries the worker trace, with UI Automation discovery, preflight reads, toggle calls, verification, dismissal and focus restoration. Each span's start and duration are in microseconds relative to its own process entry. Spans can nest. The same-host difference between the two Unix timestamps estimates launch latency. Result wait also includes returning and publishing the worker result. Existing transport timing still reports connection and command timings.
 
 For repeatable measurements, time a child process launched from the Windows host so network delay from the SSH client stays outside the sample. Compare requests with the same starting selection and playback state. Record an independent audible observation if measuring the time to hear the new output.
+
+## Experimental speaker agent
+
+Start, inspect and stop the agent from the same Windows account. Use the same path to the executable for all three commands and for speaker requests.
+
+```sh
+ssh music-user@music-pc 'itunesha.exe --start-speaker-agent'
+ssh music-user@music-pc 'itunesha.exe --speaker-agent-status'
+ssh music-user@music-pc 'itunesha.exe --json --active-speakers'
+ssh music-user@music-pc 'itunesha.exe --json speaker=study'
+ssh music-user@music-pc 'itunesha.exe --stop-speaker-agent'
+```
+
+The starter uses a temporary interactive task with no sign-in trigger. The agent handles speaker requests while waiting on a Windows named pipe. Alias management and all playback commands continue to use the existing CLI. Set `ITUNESHA_ONE_SHOT=1` on a speaker invocation to force the existing path for comparison. Combine it with `ITUNESHA_TIMING=1` to compare the timing records. An unreachable pipe before submission allows the existing route when the agent is absent. A busy agent, an untrusted pipe endpoint or an uncertain reply produces an error. A blocked Windows automation call can outlast the client timeout. Wait for the agent to respond, or inspect the interactive player before stopping it. Read the live selection before deciding whether to retry.
+
+After an iTunes restart, the next request checks the old window and finds the new player. After an agent crash, sign-out or Windows restart, callers can use the existing route until the agent is started manually. A suspended VM can pause or interrupt an in-flight request. Once Windows and iTunes are responsive, check the active selection before issuing a new change. This release leaves startup at sign-in disabled. A future operator-managed logon task could run `itunesha.exe --speaker-agent` under the interactive iTunes account. [Task Scheduler interactive logon types](https://learn.microsoft.com/windows/win32/taskschd/taskschedulerschema-logontype-principaltype-element)

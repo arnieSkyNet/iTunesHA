@@ -3,6 +3,8 @@ mod command;
 mod itunes;
 mod speaker;
 #[cfg(windows)]
+mod speaker_agent;
+#[cfg(windows)]
 mod speaker_session;
 mod speaker_timing;
 #[cfg(windows)]
@@ -22,6 +24,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --set-alias KEY NAME | --remove-alias KEY | --list-aliases
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
        itunesha --show-config | --help | --version
+       itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
 Pause toggles playback. --check-playlist looks up a name without activation.
 --check-com reads Version and PlayerState. COM activation can start iTunes.
@@ -39,6 +42,33 @@ fn main() -> ExitCode {
             .ok_or("Invalid worker ID.".into())
             .and_then(|id| speaker_session::worker(id, entered))
         {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("itunesha: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    #[cfg(windows)]
+    if args.len() != 1
+        && args.iter().any(|arg| {
+            matches!(
+                arg.to_str(),
+                Some(
+                    "--speaker-agent"
+                        | "--start-speaker-agent"
+                        | "--speaker-agent-status"
+                        | "--stop-speaker-agent"
+                )
+            )
+        })
+    {
+        eprintln!("itunesha: Use speaker agent controls as standalone commands.");
+        return ExitCode::from(2);
+    }
+    #[cfg(windows)]
+    if let Some(result) = speaker_session::agent_command(&args) {
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("itunesha: {error}");

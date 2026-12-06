@@ -8,7 +8,7 @@ Play and pause iTunes, change tracks, shuffle, start a playlist or choose speake
 
 ## Install and run
 
-For iTunesHA **0.2.1**, use the **x86** build for 32-bit Windows or the **x64** build for 64-bit Windows. Put `itunesha.exe` in a folder you can access and open PowerShell there. iTunes must be installed. For speaker commands, open the main iTunes window in your Windows desktop session.
+For iTunesHA **0.2.2**, use the **x86** build for 32-bit Windows or the **x64** build for 64-bit Windows. Put `itunesha.exe` in a folder you can access and open PowerShell there. iTunes must be installed. For speaker commands, open the main iTunes window in your Windows desktop session.
 
 ```powershell
 .\itunesha.exe action=Play
@@ -25,5 +25,7 @@ For iTunesHA **0.2.1**, use the **x86** build for 32-bit Windows or the **x64** 
 | [Speaker selection](docs/HOW-IT-WORKS.md#speaker-selection) | `--set-speakers 'Study Speaker'` |
 
 iTunesHA uses Windows COM and Windows UI Automation. [Building from source](docs/BUILDING.md#development-from-macos-or-linux) explains what developers can do from macOS or Linux.
+
+An [experimental speaker agent](docs/SPEAKERS.md#experimental-speaker-agent) can be started manually for performance testing.
 
 See the [speaker command reference](docs/SPEAKERS.md) for aliases, groups, multiple outputs and remote use. See [building from source](docs/BUILDING.md) for build commands and qualification status.

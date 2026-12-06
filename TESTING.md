@@ -58,7 +58,7 @@ The following results apply to the two tested installations. The x86 comparison 
 
 The original track, playhead, playback context, paused state and shuffle setting were read back after testing on each player. Normal playback history was permitted during the exercise. No deliberate library edits were used in the matrix. No compatibility change to the transport or playlist dispatch code was needed.
 
-In the measured x86 guest runs, Next/Previous process wall time was approximately 360?1,253 ms for Rust and 519?806 ms for the original. Shuffle took 234?263 ms and 386?438 ms respectively. The measured playlist calls overlapped in wall time. Rust timing output separates transport invocation from COM connection. Process wall time includes startup and excludes SSH. Sample times vary with the operation and iTunes state.
+In the measured x86 guest runs, Next/Previous process wall time was approximately 360–1,253 ms for Rust and 519–806 ms for the original. Shuffle took 234–263 ms and 386–438 ms respectively. The measured playlist calls overlapped in wall time. Rust timing output separates transport invocation from COM connection. Process wall time includes startup and excludes SSH. Sample times vary with the operation and iTunes state.
 
 ## 0.2.0 qualification
 
@@ -81,9 +81,9 @@ In the measured Store desktop speaker run, discovery took 1.55 s, single-output 
 
 ## 0.2.1 acceptance and performance
 
-On 6 December 2026 the owner manually verified v0.2.0 switching between each individual output and both outputs over SSH to classic x86 iTunes. Music remained audible throughout. The Rust CLI returned in 15.318 s for an exclusive switch and 8.369 s for a two-output request. The owner noted an audible switch approximately 68 s after invocation and observed one foreground restoration warning.
+On 6 December 2026 the owner manually verified v0.2.0 switching between each individual output and both outputs over SSH to classic x86 iTunes. Music remained audible throughout. The Rust CLI returned in 15.318 s for an exclusive switch and 8.369 s for a two-output request. The owner noted an audible switch approximately 68 seconds after invocation and observed one foreground restoration warning.
 
-The original VBScript took 27.083 s from both outputs to the second output, 20.833 s from the second output to the first, and 20.394 s from the first output to both. These owner measurements are individual observations. CLI completion, UI Automation selection confirmation and audible routing are separate observations. The 13 s target applies to audible switching and requires listening or an external audio measurement.
+The original VBScript took 27.083 s from both outputs to the second output, 20.833 s from the second output to the first, and 20.394 s from the first output to both. These owner measurements are individual observations. CLI completion, UI Automation selection confirmation and audible routing are separate observations. The 13-second target applies to audible switching and requires listening or an external audio measurement.
 
 ### Classic guest timings
 
@@ -125,3 +125,30 @@ The measured work is mainly UI Automation initialisation and panel reads. Task r
 The Store x64 desktop run passed discovery (1.11 s), both exclusive directions (1.56 s and 1.59 s), both-output selection (1.40 s), a repeated no-op (1.26 s), invalid output (1.13 s), last-output rejection and concurrent no-ops. Removing one of two outputs while playing took 4.20 s. COM read-back confirmed the same track, playing state and advancing playhead. The earlier instrumented Store run encountered an exclusive switch that iTunes did not confirm and successfully restored the prior selection. The final run restored the starting output set and closed the qualification instance. The existing Store SSH access limitation was outside this rerun.
 
 Both native Windows targets passed formatting, Clippy with warnings denied, 16 automated tests each and release builds. On classic x86, the candidate also passed concurrent requests and a playing output removal, then restored the original paused playhead and selected outputs. Both installations passed Play, Pause, resume, Next, Previous, Shuffle and ordinary and Smart Playlist regression cases. The classic regression observed normal playback-history updates. The deployed executable's hash matched before and after staging and live qualification.
+
+## 0.2.2 experimental agent qualification
+
+The owner manually accepted v0.2.1 on the classic guest. Exclusive switch commands took 8.850–14.139 seconds, with no foreground restoration warnings. The owner heard no significant change in audible switching speed compared with v0.2.0. The original audible observation was approximately **68 seconds**. The target is **13 seconds to audible switching**.
+
+The experiment compares the same executable with `ITUNESHA_ONE_SHOT=1` and with the interactive agent running. Speaker state is read back after each operation. Windows child-process wall time excludes the SSH network round trip. Audible output requires a separate observation.
+
+| Classic guest case | One-shot, two samples | Warm agent, two samples |
+| --- | ---: | ---: |
+| Discover outputs | 9.23–15.30 s | 2.73–2.88 s |
+| Exclusive switch between single outputs | 14.06–20.15 s | 5.51–5.58 s |
+| Select both outputs | 9.21–10.57 s | 5.11–5.13 s |
+| Repeat the same selection | 7.14–8.61 s | 4.15–4.24 s |
+| Reject an invalid name | 6.78–13.65 s | 3.63–4.00 s |
+| Return from two outputs to one | 13.94–18.13 s | 10.56–10.66 s |
+
+The median exclusive command time fell from 17.11 s to 5.55 s in this run. The first agent request took 7.07 s and agent startup took 1.22 s. In the timed cases above, player discovery and setup accounted for 1.78–4.83 s in the one-shot worker. Warm validation and setup took 20–46 ms. AirPlay panel reads and toggle verification still accounted for much of the remaining time. The benchmark showed a command-time benefit from keeping the UI Automation client and player reference. It did not measure how soon the new output became audible.
+
+The Store desktop agent reacquired iTunes after the test instance exited and restarted, and handled concurrent queries. An exclusive switch that Store iTunes did not verify returned an error. The harness read back the starting selection using the direct route. The first Store run also encountered a foreground activation error. Foreground access remains subject to Windows and the interactive desktop. Store SSH, Windows restart and VM suspend/resume were outside this live matrix.
+
+The staged classic binary rejected a client launched from a different executable path. After terminating the idle test agent, a subsequent speaker read used the one-shot route and returned the same active selection. A manual agent restart succeeded and two concurrent requests retained both outputs. After warm-up, the agent showed no measurable CPU-time increase during a 10-second idle sample, with 1.83 MiB private memory and 10.31 MiB working set.
+
+The measured CLI improvement supports keeping the agent available for manual acceptance. Automatic sign-in startup and production rollout remain disabled. Compare audible completion using the same music, outputs and network conditions before changing that policy.
+
+Both native builds passed formatting, Clippy with warnings denied and 18 automated tests per architecture. Existing Play, Pause, resume, navigation, Shuffle and ordinary and Smart Playlist cases passed on both iTunes installations. The deployed Windows guest executable's SHA-256 was unchanged after staging and the first live qualification. The stage and recovery check found no remaining scheduled tasks or job directories.
+
+The staged classic agent also passed a playing output removal. COM reported the same track, playing state and advancing playhead. The harness paused again and restored the starting speaker set and exact near-end playhead. Audible continuity and audible switching latency still need manual observation.

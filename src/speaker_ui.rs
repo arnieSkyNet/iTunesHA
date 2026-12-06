@@ -2,7 +2,7 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HANDLE, HWND, LPARAM, POINT, WAIT_TIMEOUT};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -11,7 +11,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -66,25 +67,157 @@ pub struct Desktop {
     panel: Option<Panel>,
 }
 
+struct Target {
+    identity: HANDLE,
+    pid: u32,
+    thread: u32,
+    main: HWND,
+    button: IUIAutomationElement,
+}
+
+impl Drop for Target {
+    fn drop(&mut self) {
+        // SAFETY: This is an owned process handle acquired during discovery.
+        unsafe {
+            let _ = CloseHandle(self.identity);
+        }
+    }
+}
+
+impl Target {
+    fn valid(&self) -> bool {
+        let _span = timing::span("uia_validate_cached_player");
+        // SAFETY: The retained process handle prevents PID reuse and each
+        // window and UIA read is independently checked before reuse.
+        unsafe {
+            WaitForSingleObject(self.identity, 0) == WAIT_TIMEOUT
+                && IsWindowVisible(self.main).as_bool()
+                && owner(self.main) == self.pid
+                && GetWindowThreadProcessId(self.main, None) == self.thread
+                && self
+                    .button
+                    .CurrentProcessId()
+                    .is_ok_and(|id| id as u32 == self.pid)
+                && self
+                    .button
+                    .CurrentAutomationId()
+                    .is_ok_and(|id| id == "ITID:4001")
+                && self
+                    .button
+                    .CurrentIsOffscreen()
+                    .is_ok_and(|value| !value.as_bool())
+        }
+    }
+}
+
+pub struct Runtime {
+    target: Option<Target>,
+    automation: Option<IUIAutomation>,
+    _apartment: Apartment,
+}
+
+impl Runtime {
+    pub fn new() -> Result<Self, String> {
+        let _span = timing::span("uia_com_initialise");
+        // SAFETY: The runtime and its apartment stay on the creating thread.
+        unsafe {
+            let mut session = 0;
+            uia(ProcessIdToSessionId(std::process::id(), &mut session))?;
+            if session == 0 {
+                return Err("Speaker control needs the signed-in Windows desktop. Session 0 cannot access the iTunes window.".into());
+            }
+            uia(CoInitializeEx(None, COINIT_MULTITHREADED).ok())?;
+        }
+        Ok(Self {
+            target: None,
+            automation: None,
+            _apartment: Apartment,
+        })
+    }
+
+    pub fn run(
+        &mut self,
+        f: impl FnOnce(&mut Desktop) -> Result<Report, String>,
+    ) -> Result<Report, String> {
+        let result = self.run_request(f);
+        if result.as_ref().is_err()
+            || result
+                .as_ref()
+                .is_ok_and(|report| !report.warnings.is_empty())
+        {
+            self.target = None;
+            self.automation = None;
+        }
+        result
+    }
+
+    fn run_request(
+        &mut self,
+        f: impl FnOnce(&mut Desktop) -> Result<Report, String>,
+    ) -> Result<Report, String> {
+        let discovery = timing::span("uia_initialise_and_find_player");
+        // SAFETY: All UIA references are confined to this COM thread.
+        unsafe {
+            if self.automation.is_none() {
+                let _span = timing::span("uia_create_client");
+                self.automation = Some(uia(CoCreateInstance(
+                    &CUIAutomation,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                ))?);
+            }
+            let automation = self.automation.as_ref().unwrap().clone();
+            if !self.target.as_ref().is_some_and(Target::valid) {
+                self.target = Some(find_target(&automation)?);
+            }
+            let target = self.target.as_ref().unwrap();
+            let foreground = GetForegroundWindow();
+            let mut desktop = Desktop {
+                foreground,
+                foreground_thread: GetWindowThreadProcessId(foreground, None),
+                foreground_process: owner(foreground),
+                focus: automation.GetFocusedElement().ok(),
+                automation,
+                button: target.button.clone(),
+                process: target.pid as i32,
+                main: target.main,
+                owns_popup: false,
+                checkbox_column: None,
+                panel: None,
+            };
+            drop(discovery);
+            let result = f(&mut desktop);
+            let cleanup = {
+                let _span = timing::span("desktop_cleanup");
+                desktop.close()
+            };
+            match (result, cleanup) {
+                (Ok(result), Ok(())) => Ok(result),
+                (Err(error), Ok(())) => Err(error),
+                (Ok(mut report), Err(error)) => {
+                    report.warnings.push(error);
+                    Ok(report)
+                }
+                (Err(error), Err(cleanup)) => Err(format!("{error} Desktop cleanup: {cleanup}")),
+            }
+        }
+    }
+}
+
 pub fn with_backend(
     f: impl FnOnce(&mut Desktop) -> Result<Report, String>,
 ) -> Result<Report, String> {
-    let discovery = timing::span("uia_initialise_and_find_player");
-    // SAFETY: All UIA references stay on the current thread and are dropped before COM uninitialises.
+    Runtime::new()?.run(f)
+}
+
+fn find_target(automation: &IUIAutomation) -> Result<Target, String> {
+    let _span = timing::span("uia_find_player_window");
+    // SAFETY: All window and automation references are used on the owning thread.
     unsafe {
-        let mut session = 0;
-        uia(ProcessIdToSessionId(std::process::id(), &mut session))?;
-        if session == 0 {
-            return Err("Speaker control needs the signed-in Windows desktop. Session 0 cannot access the iTunes window.".into());
-        }
-        uia(CoInitializeEx(None, COINIT_MULTITHREADED).ok())?;
-        let _apartment = Apartment;
-        let automation: IUIAutomation =
-            uia(CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))?;
         let id: VARIANT = BSTR::from("ITID:4001").into();
         let condition = uia(automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id))?;
         let candidates = itunes_processes()?;
-        let visible = cache(&automation, &[UIA_IsOffscreenPropertyId])?;
+        let visible = cache(automation, &[UIA_IsOffscreenPropertyId])?;
         let mut buttons = Vec::new();
         for hwnd in visible_windows()? {
             let pid = owner(hwnd);
@@ -97,42 +230,21 @@ pub fn with_backend(
             for index in 0..uia(matches.Length())? {
                 let button = uia(matches.GetElement(index))?;
                 if !uia(button.CachedIsOffscreen())?.as_bool() {
-                    buttons.push((button, pid as i32, hwnd));
+                    buttons.push((button, pid, hwnd));
                 }
             }
         }
-        let [(button, process, main)] = buttons.as_slice() else {
+        let [(button, pid, main)] = buttons.as_slice() else {
             return Err("Expected one visible iTunes AirPlay control. Open the main iTunes window on the signed-in desktop.".into());
         };
-        let foreground = GetForegroundWindow();
-        let mut desktop = Desktop {
-            foreground,
-            foreground_thread: GetWindowThreadProcessId(foreground, None),
-            foreground_process: owner(foreground),
-            focus: automation.GetFocusedElement().ok(),
-            automation,
-            button: button.clone(),
-            process: *process,
+        let identity = uia(OpenProcess(PROCESS_SYNCHRONIZE, false, *pid))?;
+        Ok(Target {
+            identity,
+            pid: *pid,
+            thread: GetWindowThreadProcessId(*main, None),
             main: *main,
-            owns_popup: false,
-            checkbox_column: None,
-            panel: None,
-        };
-        drop(discovery);
-        let result = f(&mut desktop);
-        let cleanup = {
-            let _span = timing::span("desktop_cleanup");
-            desktop.close()
-        };
-        match (result, cleanup) {
-            (Ok(result), Ok(())) => Ok(result),
-            (Err(error), Ok(())) => Err(error),
-            (Ok(mut report), Err(error)) => {
-                report.warnings.push(error);
-                Ok(report)
-            }
-            (Err(error), Err(cleanup)) => Err(format!("{error} Desktop cleanup: {cleanup}")),
-        }
+            button: button.clone(),
+        })
     }
 }
 
@@ -253,11 +365,16 @@ fn focus_window(hwnd: HWND) -> bool {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     // SAFETY: Any attached input queues are detached immediately on this thread.
     unsafe {
-        if GetForegroundWindow() == hwnd {
+        let original = GetForegroundWindow();
+        if original == hwnd {
             return true;
         }
-        if SetForegroundWindow(hwnd).as_bool() {
-            return wait_for_foreground(hwnd);
+        if SetForegroundWindow(hwnd).as_bool() && wait_for_foreground(hwnd) {
+            return true;
+        }
+        // A different application took focus during the attempt. Leave it there.
+        if GetForegroundWindow() != original {
+            return false;
         }
         // AttachThreadInput requires a message queue on the automation thread.
         let mut message = MSG::default();

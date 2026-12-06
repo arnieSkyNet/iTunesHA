@@ -21,7 +21,7 @@ pub enum ConfigView {
     All,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Change {
     Replace,
     Add,
@@ -310,7 +310,7 @@ fn print_value(value: &impl Serialize, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub enum DesktopOperation {
     List(bool),
     Change(Change, BTreeSet<String>),
@@ -318,7 +318,15 @@ pub enum DesktopOperation {
 
 #[cfg(windows)]
 pub fn execute(operation: DesktopOperation) -> Result<Report, String> {
-    crate::speaker_ui::with_backend(|backend| match operation {
+    crate::speaker_ui::with_backend(|backend| execute_on(backend, operation))
+}
+
+#[cfg(windows)]
+pub fn execute_on(
+    backend: &mut impl Backend,
+    operation: DesktopOperation,
+) -> Result<Report, String> {
+    match operation {
         DesktopOperation::List(active_only) => {
             let mut speakers = backend.read()?;
             if active_only {
@@ -331,7 +339,7 @@ pub fn execute(operation: DesktopOperation) -> Result<Report, String> {
             })
         }
         DesktopOperation::Change(mode, names) => change(backend, mode, names),
-    })
+    }
 }
 
 #[cfg(windows)]
