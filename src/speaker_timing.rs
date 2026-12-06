@@ -73,6 +73,7 @@ impl Drop for Span {
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn set_worker(worker: Option<Trace>) {
     TIMING.with_borrow_mut(|state| {
         if let Some((_, trace)) = state {
@@ -81,6 +82,7 @@ pub fn set_worker(worker: Option<Trace>) {
     });
 }
 
+#[cfg(any(windows, test))]
 pub fn record_startup(stage: &'static str, entered: Instant) {
     TIMING.with_borrow_mut(|state| {
         if let Some((_, trace)) = state {

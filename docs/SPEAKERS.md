@@ -1,4 +1,6 @@
-﻿# Speaker commands
+# Speaker commands
+
+Paired DACP clients run these commands directly against iTunes and keep separate local alias and group settings. DACP reports the number of outputs whose state changed in `toggles` and skips unchanged sets. Read active outputs after an uncertain write. Windows desktop, SSH and agent instructions below apply to the compatibility backend. [Direct DACP setup](DACP.md)
 
 [Back to the README](../README.md) · [Speaker flowchart](HOW-IT-WORKS.md#speaker-selection)
 

@@ -1,5 +1,7 @@
 # Architecture
 
+v0.3.0 adds a short-lived, paired DACP client for Play, Pause and speaker selection. The client locks per profile, logs in, reads live state, submits a change at most once and verifies output selection by both ID and exact name. Windows compatibility paths remain available below. [DACP setup and protocol notes](docs/DACP.md)
+
 The command parser preserves legacy transport and playlist precedence. Playback commands use a synchronous COM adapter with a thread-owned STA and late-bound IDispatch. The same Rust source and Windows bindings build native Windows x86 and x64 executables.
 
 ## Speaker selection

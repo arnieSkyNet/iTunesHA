@@ -17,8 +17,26 @@ Find the binaries at `target/<architecture>/release/itunesha.exe`. These binarie
 
 ## Development from macOS or Linux
 
-You can clone, inspect and modify the Rust source from either platform. Cross-compiling a Windows executable may be possible with a suitable Windows target toolchain, linker and libraries. Run the result on Windows to test COM and UI Automation.
+Build natively with Rust and a platform linker. The command parser and DACP client are shared across platforms. Windows COM, UI Automation and the session agent compile only on Windows.
 
-A functional native macOS or Linux build would need platform-specific replacements for the Windows automation adapters. Reusable Rust components such as command parsing and speaker transaction logic could support future community ports. Native iTunesHA support currently covers Windows x86 and x64.
+| Client platform | Rust release target | Qualification |
+| --- | --- | --- |
+| Windows x86 | `i686-pc-windows-msvc` | Historical COM and local Windows candidate build. |
+| Windows x64 | `x86_64-pc-windows-msvc` | Historical COM and local Windows candidate build. |
+| Raspberry Pi 3 B+ with 32-bit Bookworm | `armv7-unknown-linux-gnueabihf` | Target ABI inspected. Release linking and runtime pending. |
+| Linux x64 or ARM64 | `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` | Candidate targets. |
+| macOS Intel or Apple silicon | `x86_64-apple-darwin` or `aarch64-apple-darwin` | Candidate targets. |
 
-The [test record](../TESTING.md) distinguishes automated checks, live observations and outstanding qualification. The [compatibility inventory](../SOURCE-INVENTORY.md) describes legacy argument precedence, no-ops and diagnostic commands. The diagram icons are original vector shapes created for this project.
+For 32-bit Raspberry Pi OS, confirm the running userland with `getconf LONG_BIT` and `dpkg --print-architecture`. Expect 32 and armhf. A Bookworm-compatible ARM hard-float linker and sysroot are needed for cross-compilation. On a native ARMv7 Rust toolchain, run:
+
+    cargo fmt --check
+    cargo clippy --locked --all-targets --target armv7-unknown-linux-gnueabihf -- -D warnings
+    cargo test --locked --target armv7-unknown-linux-gnueabihf
+    cargo build --locked --release --target armv7-unknown-linux-gnueabihf
+    file target/armv7-unknown-linux-gnueabihf/release/itunesha
+    readelf -h -l -A target/armv7-unknown-linux-gnueabihf/release/itunesha
+    target/armv7-unknown-linux-gnueabihf/release/itunesha --version
+
+Check ELF32, ARM, hard-float ABI and the interpreter available on the target. The same source can be tried on native macOS and Linux using their own target and toolchain. [Rust Arm Linux targets](https://doc.rust-lang.org/stable/rustc/platform-support/arm-linux.html)
+
+The [test record](../TESTING.md) distinguishes automated checks, live observations and outstanding qualification. The diagram icons are original vector shapes created for this project.

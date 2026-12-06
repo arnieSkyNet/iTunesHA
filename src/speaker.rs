@@ -178,6 +178,7 @@ pub struct Speaker {
 
 pub type Snapshot = BTreeMap<String, Speaker>;
 
+#[cfg(any(windows, test))]
 pub trait Backend {
     fn read(&mut self) -> Result<Snapshot, String>;
     fn toggle(&mut self, name: &str, before: &Snapshot) -> Result<Snapshot, String>;
@@ -185,13 +186,13 @@ pub trait Backend {
 
 #[derive(Serialize, Deserialize)]
 pub struct Report {
-    speakers: Snapshot,
-    toggles: usize,
+    pub speakers: Snapshot,
+    pub toggles: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
 
-fn active(state: &Snapshot) -> BTreeSet<String> {
+pub fn active(state: &Snapshot) -> BTreeSet<String> {
     state
         .iter()
         .filter(|(_, speaker)| speaker.selected)
@@ -199,6 +200,7 @@ fn active(state: &Snapshot) -> BTreeSet<String> {
         .collect()
 }
 
+#[cfg(any(windows, test))]
 fn apply(
     backend: &mut impl Backend,
     mut state: Snapshot,
@@ -259,18 +261,17 @@ fn apply(
     Ok(verified)
 }
 
-fn change(
-    backend: &mut impl Backend,
+pub fn selection_target(
+    baseline: &Snapshot,
     mode: Change,
     names: BTreeSet<String>,
-) -> Result<Report, String> {
-    let baseline = backend.read()?;
+) -> Result<BTreeSet<String>, String> {
     for name in &names {
         if !baseline.contains_key(name) {
             return Err(format!("Speaker unavailable: {name:?}"));
         }
     }
-    let original = active(&baseline);
+    let original = active(baseline);
     if original.is_empty() {
         return Err("Cannot verify an active output to restore if the request fails.".into());
     }
@@ -279,6 +280,21 @@ fn change(
         Change::Add => original.union(&names).cloned().collect(),
         Change::Remove => original.difference(&names).cloned().collect(),
     };
+    if target.is_empty() {
+        return Err("Selecting zero outputs is prohibited.".into());
+    }
+    Ok(target)
+}
+
+#[cfg(any(windows, test))]
+fn change(
+    backend: &mut impl Backend,
+    mode: Change,
+    names: BTreeSet<String>,
+) -> Result<Report, String> {
+    let baseline = backend.read()?;
+    let original = active(&baseline);
+    let target = selection_target(&baseline, mode, names)?;
     let mut toggles = 0;
     match apply(backend, baseline, &target, &mut toggles) {
         Ok(speakers) => Ok(Report {
@@ -356,6 +372,17 @@ pub fn run(request: Request) -> Result<(), String> {
         )?
     };
 
+    drop(preparation);
+    run_with(request, &directory, |operation| {
+        dispatch(&directory, operation)
+    })
+}
+
+pub fn run_with(
+    request: Request,
+    directory: &std::path::Path,
+    mut dispatch: impl FnMut(DesktopOperation) -> Result<Report, String>,
+) -> Result<(), String> {
     let path = directory.join("speakers.json");
     let mut config: Config = match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -363,15 +390,14 @@ pub fn run(request: Request) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
         Err(error) => return Err(error.to_string()),
     };
-    drop(preparation);
     match request.operation {
         Operation::List(active_only) => {
-            let report = dispatch(&directory, DesktopOperation::List(active_only))?;
+            let report = dispatch(DesktopOperation::List(active_only))?;
             return print_value(&report, request.json);
         }
         Operation::Change(mode, names) => {
             let names = config.exact_members(&names, true)?;
-            let report = dispatch(&directory, DesktopOperation::Change(mode, names))?;
+            let report = dispatch(DesktopOperation::Change(mode, names))?;
             return print_value(&report, request.json);
         }
 
@@ -557,7 +583,7 @@ mod tests {
     #[test]
     fn exact_arguments_preserve_spaces_unicode_delimiters_and_reserved_prefixes() {
         let Operation::Change(Change::Replace, selectors) =
-            parse(&["--set-speakers", "literal:alias: A, B ♫ ", "group:all"])
+            parse(&["--set-speakers", "literal:alias: A, B â™« ", "group:all"])
                 .unwrap()
                 .unwrap()
                 .operation
@@ -570,7 +596,7 @@ mod tests {
         };
         assert_eq!(
             config.exact_members(&selectors, true).unwrap(),
-            names(&["alias: A, B ♫ ", "First", "Second"])
+            names(&["alias: A, B â™« ", "First", "Second"])
         );
         assert_eq!(
             config.exact_members(&["first".into()], true).unwrap(),

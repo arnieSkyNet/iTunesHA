@@ -1,4 +1,23 @@
-﻿# Testing requirements
+# Testing requirements
+
+## v0.3.0 direct DACP qualification
+
+An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 68 seconds and the target is 13 seconds. Supervised listening is pending.
+
+The Windows x64 Rust client imported the existing independent pairing, authenticated to classic x86 iTunes and discovered four speakers. A repeated selection returned zero changes and omitted the write. A paused-state switching run yielded the following single samples:
+
+| Operation | Selection HTTP | Through verified read-back | Complete CLI wall time |
+| --- | ---: | ---: | ---: |
+| Multiple outputs | 211.40 ms | 223.16 ms | 293.23 ms |
+| Unchanged multiple outputs | No write | Initial read only | 63.21 ms |
+| Exclusive output | 31.85 ms | 89.09 ms | 207.84 ms |
+| Restore initial outputs | 41.03 ms | 58.94 ms | 267.24 ms |
+
+On a follow-up run, the read-back matched the original output set and the playback state, track, playhead and shuffle fields that iTunes supplied. Reported master and individual volume state differed across the switch and restoration, with no explicit volume write by the client. Exact volume restoration was not verified. The first run also observed HTTP 403 when reading through a second concurrent session using the same pairing. Use an independent pairing per active client profile and open a fresh session for reconciliation.
+
+The classic host returned HTTP 200 and a shuffle property for an authenticated read. DAAP database enumeration returned HTTP 403 using the same paired session. This leaves playlist selection and shuffle write semantics unqualified. The Windows x86 candidate passed an authenticated speaker read, an alias and group no-op, an unavailable name with exit 1 and malformed syntax with exit 2.
+
+The intended ARMv7 client host returned HTTP 200 from the iTunes information endpoint. This confirms connectivity. Authenticated ARMv7 execution, macOS and x64 Store DACP runtime, PIN callback acceptance in the Rust client, restart and VM lifecycle behaviour remain open. Test server restart, network loss, concurrent requests, dynamic and unavailable outputs and uncertain writes before deployment.
 
 Verify PE32 output and runtime dependencies on 32-bit Windows 10. Compare legacy and candidate commands from equivalent player state. Test case sensitivity, Unicode and shell quoting, duplicate and mixed arguments, missing playlists, track boundaries, shuffle, exit status and output streams.
 

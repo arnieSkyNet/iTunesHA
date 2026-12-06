@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 candidate
+
+- Add a cross-platform paired DACP path for Play, Pause toggle, and verified AirPlay output selection.
+- Preserve the Windows COM, UI Automation, one-shot worker and experimental agent backends.
+- Add a Bonjour PIN workflow, account-local credential storage and per-request timing. [DACP setup and limits](docs/DACP.md)
+
 ## 0.2.2
 
 - Add an opt-in interactive speaker agent, per-account named pipe and temporary launch command.

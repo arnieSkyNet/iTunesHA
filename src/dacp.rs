@@ -1,0 +1,668 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::Transport;
+use crate::speaker::{self, DesktopOperation, Report, Snapshot};
+
+const TIMEOUT: Duration = Duration::from_secs(8);
+const LIMIT: usize = 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+pub struct Credential {
+    pub host: String,
+    pub pairing_guid: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+fn default_port() -> u16 {
+    3689
+}
+
+pub fn valid_host(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.len() <= 253
+        && name.parse::<std::net::IpAddr>().is_err()
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+impl Credential {
+    fn validate(&self) -> Result<(), String> {
+        if !valid_host(&self.host)
+            || self.port == 0
+            || self.pairing_guid.len() != 16
+            || !self
+                .pairing_guid
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err("Invalid DACP hostname, port or pairing credential.".into());
+        }
+        Ok(())
+    }
+
+    pub fn import(path: &Path) -> Result<(), String> {
+        let input = File::open(path).map_err(|_| "Cannot open the pairing import file.")?;
+        let credential: Self = serde_json::from_reader(input.take(4096))
+            .map_err(|_| "Invalid pairing import file.")?;
+        credential.validate()?;
+        let mut client = Client::login(&credential)?;
+        let speakers = client.speakers();
+        client.close();
+        speakers?;
+        credential.save()
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        self.validate()?;
+        let directory = profile()?;
+        let _lock = lock(&directory)?;
+        let path = directory.join("pairing.json");
+        if path.exists() {
+            return Err("This profile already has a DACP pairing.".into());
+        }
+        let pending = directory.join("pairing.pending");
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&pending)
+            .map_err(|_| "Cannot create private pairing file.")?;
+        let result = (|| {
+            let bytes = serde_json::to_vec(self).map_err(|_| "Cannot serialise pairing.")?;
+            #[cfg(windows)]
+            let bytes = protect(&bytes, true).map_err(|_| "Cannot encrypt pairing.")?;
+            file.write_all(&bytes)
+                .map_err(|_| "Cannot write pairing.")?;
+            file.flush()
+                .and_then(|()| file.sync_all())
+                .map_err(|_| "Cannot write pairing.")?;
+            drop(file);
+            fs::rename(&pending, path).map_err(|_| "Cannot publish pairing.")
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(pending);
+        }
+        result.map_err(str::to_owned)
+    }
+
+    fn load(directory: &Path) -> Result<Self, String> {
+        let path = directory.join("pairing.json");
+        let metadata =
+            fs::symlink_metadata(&path).map_err(|_| "DACP pairing is missing. See --help.")?;
+        if !metadata.is_file() {
+            return Err("Pairing must be a regular local file.".into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err("DACP pairing file must be private to its owner.".into());
+            }
+        }
+        let file = File::open(path).map_err(|_| "Cannot open DACP pairing file.")?;
+        let mut bytes = Vec::new();
+        file.take(16385)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Cannot read DACP pairing.")?;
+        if bytes.len() > 16384 {
+            return Err("Oversized DACP pairing file.".into());
+        }
+        #[cfg(windows)]
+        let bytes = protect(&bytes, false)?;
+        let credential: Self =
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid DACP pairing file.")?;
+        credential.validate()?;
+        Ok(credential)
+    }
+}
+
+#[cfg(windows)]
+fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+    };
+    use windows::core::PCWSTR;
+
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len() as u32,
+        pbData: bytes.as_ptr().cast_mut(),
+    };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: DPAPI reads input while bytes are live. Windows owns the returned
+    // allocation until LocalFree, after which only a Rust-owned copy remains.
+    unsafe {
+        let result = if encrypt {
+            CryptProtectData(
+                &input,
+                PCWSTR::null(),
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        } else {
+            CryptUnprotectData(
+                &input,
+                None,
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        result.map_err(|_| "Windows user-scoped DPAPI could not process the DACP pairing.")?;
+        let copied = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let _ = LocalFree(HLOCAL(output.pbData.cast()));
+        Ok(copied)
+    }
+}
+
+fn profile_path() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
+    let base = base
+        .filter(|path| path.is_absolute())
+        .ok_or("No absolute user profile directory.")?;
+    Ok(base.join("iTunesHA-DACP"))
+}
+
+pub fn configured() -> bool {
+    profile_path().is_ok_and(|dir| match fs::symlink_metadata(dir.join("pairing.json")) {
+        Ok(_) => true,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    })
+}
+
+fn profile() -> Result<PathBuf, String> {
+    let path = profile_path()?;
+    if !path.exists() {
+        #[cfg(windows)]
+        fs::create_dir_all(&path).map_err(|_| "Cannot create DACP profile.")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&path)
+                .map_err(|_| "Cannot create private DACP profile.")?;
+        }
+    }
+    let metadata = fs::symlink_metadata(&path).map_err(|_| "Cannot read DACP profile.")?;
+    if !metadata.is_dir() {
+        return Err("DACP profile must be a local directory.".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err("DACP profile directory must be private to its owner.".into());
+        }
+    }
+    Ok(path)
+}
+
+fn lock(directory: &Path) -> Result<File, String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join("command.lock"))
+        .map_err(|_| "Cannot open DACP command lock.")?;
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return Err("DACP profile is busy or cannot be locked.".into()),
+        }
+    }
+}
+
+type Fields<'a> = Vec<(&'a [u8], &'a [u8])>;
+
+fn fields(mut bytes: &[u8]) -> Result<Fields<'_>, String> {
+    let mut items = Vec::new();
+    while !bytes.is_empty() {
+        let (header, body) = bytes.split_at_checked(8).ok_or("Truncated DMAP header.")?;
+        let length = u32::from_be_bytes(header[4..].try_into().unwrap()) as usize;
+        let (value, remaining) = body
+            .split_at_checked(length)
+            .ok_or("Truncated DMAP value.")?;
+        items.push((&header[..4], value));
+        bytes = remaining;
+    }
+    Ok(items)
+}
+
+fn field<'a>(items: &Fields<'a>, key: &[u8]) -> Result<Option<&'a [u8]>, String> {
+    let mut matches = items
+        .iter()
+        .filter(|(tag, _)| *tag == key)
+        .map(|(_, value)| *value);
+    let value = matches.next();
+    if matches.next().is_some() {
+        return Err("Duplicate DMAP field.".into());
+    }
+    Ok(value)
+}
+
+fn required<'a>(items: &Fields<'a>, key: &[u8]) -> Result<&'a [u8], String> {
+    field(items, key)?.ok_or_else(|| "Missing required DMAP field.".into())
+}
+
+fn number(bytes: &[u8]) -> Result<u64, String> {
+    if !matches!(bytes.len(), 1 | 2 | 4 | 8) {
+        return Err("Unexpected DMAP integer length.".into());
+    }
+    Ok(bytes
+        .iter()
+        .fold(0, |value, byte| (value << 8) | u64::from(*byte)))
+}
+
+fn container<'a>(bytes: &'a [u8], tag: &[u8]) -> Result<Fields<'a>, String> {
+    let items = fields(required(&fields(bytes)?, tag)?)?;
+    if let Some(status) = field(&items, b"mstt")?
+        && number(status)? != 200
+    {
+        return Err("iTunes returned a DMAP status error.".into());
+    }
+    Ok(items)
+}
+
+pub struct Client<'a> {
+    credential: &'a Credential,
+    session: u64,
+}
+
+impl<'a> Client<'a> {
+    fn login(credential: &'a Credential) -> Result<Self, String> {
+        let mut client = Self {
+            credential,
+            session: 0,
+        };
+        client.renew()?;
+        Ok(client)
+    }
+
+    fn renew(&mut self) -> Result<(), String> {
+        let query = format!("pairing-guid=0x{}&hasFP=1", self.credential.pairing_guid);
+        let (status, body) = self.http("/login", &query, "login")?;
+        if status != 200 {
+            return Err(format!("DACP paired login returned HTTP {status}."));
+        }
+        let session = number(required(&container(&body, b"mlog")?, b"mlid")?)?;
+        if session == 0 {
+            return Err("iTunes returned an invalid session.".into());
+        }
+        self.session = session;
+        Ok(())
+    }
+
+    fn http(&self, path: &str, query: &str, label: &'static str) -> Result<(u16, Vec<u8>), String> {
+        let _span = crate::speaker_timing::span(label);
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(TIMEOUT))
+            .build()
+            .into();
+        let uri = format!(
+            "http://{}:{}{path}?{query}",
+            self.credential.host, self.credential.port
+        );
+        let mut response = agent
+            .get(uri)
+            .header("User-Agent", "iTunesHA")
+            .header("Connection", "close")
+            .header("Client-DAAP-Version", "3.0")
+            .header("Accept", "application/x-dmap-tagged")
+            .header("Viewer-Only-Client", "1")
+            .call()
+            .map_err(|_| format!("DACP {label} could not complete the HTTP request."))?;
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        response
+            .body_mut()
+            .with_config()
+            .limit(LIMIT as u64)
+            .reader()
+            .read_to_end(&mut body)
+            .map_err(|_| format!("DACP {label} response was incomplete or oversized."))?;
+        Ok((status, body))
+    }
+
+    fn close(self) {
+        let _ = self.http("/logout", &format!("session-id={}", self.session), "logout");
+    }
+
+    fn control(
+        &mut self,
+        endpoint: &'static str,
+        params: &str,
+        read_only: bool,
+    ) -> Result<Vec<u8>, String> {
+        let path = format!("/ctrl-int/1/{endpoint}");
+        let request = |client: &Self| {
+            client.http(
+                &path,
+                &format!("session-id={}{}", client.session, params),
+                endpoint,
+            )
+        };
+        let result = (|| {
+            let (mut status, mut body) = request(self)?;
+            if read_only && matches!(status, 401 | 403) {
+                self.renew()?;
+                (status, body) = request(self)?;
+            }
+            if status != if read_only { 200 } else { 204 } {
+                return Err(format!("DACP {endpoint} returned HTTP {status}."));
+            }
+            Ok(body)
+        })();
+        result.map_err(|error| {
+            if read_only {
+                error
+            } else {
+                format!(
+                    "{error} Command outcome is unverified. Read the current state before retrying."
+                )
+            }
+        })
+    }
+
+    fn speakers(&mut self) -> Result<(Snapshot, BTreeMap<String, u64>), String> {
+        let body = self.control("getspeakers", "", true)?;
+        let mut speakers = Snapshot::new();
+        let mut ids = BTreeMap::new();
+        let mut unique_ids = BTreeSet::new();
+        for (tag, value) in container(&body, b"casp")? {
+            if tag != b"mdcl" {
+                continue;
+            }
+            let record = fields(value)?;
+            let name = std::str::from_utf8(required(&record, b"minm")?)
+                .map_err(|_| "Invalid DACP speaker name.")?;
+            let id = number(required(&record, b"msma")?)?;
+            if name.is_empty()
+                || !unique_ids.insert(id)
+                || ids.insert(name.to_owned(), id).is_some()
+            {
+                return Err("Ambiguous DACP speaker identifiers or names.".into());
+            }
+            let selected = match field(&record, b"caia")? {
+                Some([]) => true,
+                Some(value) => number(value)? != 0,
+                None => false,
+            };
+            speakers.insert(
+                name.to_owned(),
+                speaker::Speaker {
+                    selected,
+                    enabled: true,
+                },
+            );
+        }
+        if speakers.is_empty() {
+            return Err("iTunes returned no DACP speakers.".into());
+        }
+        Ok((speakers, ids))
+    }
+
+    fn speaker_operation(&mut self, operation: DesktopOperation) -> Result<Report, String> {
+        let (mut speakers, ids) = self.speakers()?;
+        let mut toggles = 0;
+        match operation {
+            DesktopOperation::List(active_only) => {
+                if active_only {
+                    speakers.retain(|_, speaker| speaker.selected);
+                }
+            }
+            DesktopOperation::Change(mode, names) => {
+                let original = speaker::active(&speakers);
+                let target = speaker::selection_target(&speakers, mode, names)?;
+                toggles = original.symmetric_difference(&target).count();
+                if toggles > 0 {
+                    let desired: BTreeSet<_> = target.iter().map(|name| ids[name]).collect();
+                    let list = desired
+                        .iter()
+                        .map(|id| format!("0x{id:X}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let _verification = crate::speaker_timing::span("selection_through_readback");
+                    self.control("setspeakers", &format!("&speaker-id={list}"), false)?;
+                    let deadline = Instant::now() + Duration::from_secs(3);
+                    loop {
+                        let (observed, current_ids) = self
+                            .speakers()
+                            .map_err(|error| format!("Selection outcome is unverified. {error}"))?;
+                        let active: BTreeSet<_> = speaker::active(&observed)
+                            .iter()
+                            .map(|name| current_ids[name])
+                            .collect();
+                        if active == desired && speaker::active(&observed) == target {
+                            speakers = observed;
+                            break;
+                        }
+                        if Instant::now() >= deadline {
+                            return Err("Selection outcome is unverified. Read active speakers before retrying.".into());
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
+        }
+        Ok(Report {
+            speakers,
+            toggles,
+            warnings: Vec::new(),
+        })
+    }
+
+    fn transport(&mut self, action: Transport) -> Result<(), String> {
+        let endpoint = match action {
+            Transport::Play => "play",
+            Transport::TogglePlayback => {
+                let body = self.control("playstatusupdate", "&revision-number=0", true)?;
+                match number(required(&container(&body, b"cmst")?, b"caps")?)? {
+                    4 => "pause",
+                    2 | 3 => "play",
+                    _ => {
+                        return Err(
+                            "Cannot toggle an unknown or transitional playback state.".into()
+                        );
+                    }
+                }
+            }
+            _ => {
+                return Err(
+                    "This transport command requires the Windows compatibility backend.".into(),
+                );
+            }
+        };
+        self.control(endpoint, "", false).map(|_| ())
+    }
+}
+
+fn with_client<T>(
+    directory: &Path,
+    operation: impl FnOnce(&mut Client<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let credential = Credential::load(directory)?;
+    let mut client = Client::login(&credential)?;
+    let result = operation(&mut client);
+    client.close();
+    result
+}
+
+pub fn run_speaker(request: speaker::Request) -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    speaker::run_with(request, &directory, |operation| {
+        with_client(&directory, |client| client.speaker_operation(operation))
+    })
+}
+
+pub fn run_transport(action: Transport) -> Result<(), String> {
+    if !matches!(action, Transport::Play | Transport::TogglePlayback) {
+        return Err("This transport command requires the Windows compatibility backend.".into());
+    }
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    with_client(&directory, |client| client.transport(action))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+
+    fn fake_itunes(
+        responses: Vec<(u16, &'static [u8])>,
+        run: impl FnOnce(&Credential),
+    ) -> Vec<String> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            for (status, body) in responses {
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error)
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("mock accept: {error}"),
+                    }
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                stream.set_nonblocking(false).unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                requests.push(line);
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" {
+                        break;
+                    }
+                }
+                if status != 0 {
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .unwrap();
+                    stream.write_all(body).unwrap();
+                }
+            }
+            requests
+        });
+        let credential = Credential {
+            host: "127.0.0.1".into(),
+            port,
+            pairing_guid: "0000000000000001".into(),
+        };
+        run(&credential);
+        server.join().unwrap()
+    }
+
+    const LOGIN: &[u8] = b"mlog\0\0\0\x0cmlid\0\0\0\x04\0\0\0\x01";
+
+    #[test]
+    fn read_renews_session_once_and_uncertain_write_is_not_replayed() {
+        let requests = fake_itunes(
+            vec![
+                (200, LOGIN),
+                (403, b""),
+                (200, LOGIN),
+                (200, b"read"),
+                (0, b""),
+                (204, b""),
+            ],
+            |credential| {
+                let mut client = Client::login(credential).unwrap();
+                assert_eq!(client.control("getspeakers", "", true).unwrap(), b"read");
+                let error = client.transport(Transport::Play).unwrap_err();
+                assert!(error.contains("outcome is unverified"));
+                client.close();
+            },
+        );
+        for (request, expected) in requests.iter().zip([
+            "/login?",
+            "/ctrl-int/1/getspeakers?",
+            "/login?",
+            "/ctrl-int/1/getspeakers?",
+            "/ctrl-int/1/play?",
+            "/logout?",
+        ]) {
+            assert!(request.starts_with(&format!("GET {expected}")));
+        }
+    }
+
+    #[test]
+    fn malformed_dmap_is_rejected() {
+        assert!(fields(b"a").is_err());
+        assert!(fields(b"mlid\0\0\0\x04\0").is_err());
+        let duplicate = fields(b"mlid\0\0\0\x01\x01mlid\0\0\0\x01\x02").unwrap();
+        assert!(required(&duplicate, b"mlid").is_err());
+        assert!(number(&[0; 3]).is_err());
+    }
+
+    #[test]
+    fn hostname_config_cannot_inject_http_components() {
+        for invalid in [
+            "",
+            "127.0.0.1",
+            "music:3689",
+            "music/path",
+            "user@music",
+            "music\n",
+        ] {
+            assert!(!valid_host(invalid));
+        }
+        for valid in ["music-pc", "music-pc.local", "music-pc.local."] {
+            assert!(valid_host(valid));
+        }
+    }
+}

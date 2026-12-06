@@ -1,4 +1,6 @@
 mod command;
+mod dacp;
+mod dacp_pairing;
 #[cfg(windows)]
 mod itunes;
 mod speaker;
@@ -23,6 +25,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --add-speaker SELECTOR... | --remove-speaker SELECTOR...
        itunesha --set-alias KEY NAME | --remove-alias KEY | --list-aliases
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
+       itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
        itunesha --show-config | --help | --version
        itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
@@ -76,6 +79,34 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args
+        .iter()
+        .any(|arg| arg == "--discover-dacp" || arg == "--pair-dacp")
+    {
+        match args.as_slice() {
+            [flag] if flag == "--discover-dacp" => return finish(dacp_pairing::discover()),
+            [flag, host] | [flag, host, _] if flag == "--pair-dacp" => {
+                let port = args
+                    .get(2)
+                    .map_or(Some(3689), |port| port.to_str()?.parse().ok());
+                if let (Some(host), Some(port)) = (host.to_str(), port) {
+                    return finish(dacp_pairing::pair(host, port));
+                }
+            }
+            _ => {}
+        }
+        eprintln!("itunesha: Use --discover-dacp or --pair-dacp HOST [PORT] standalone.");
+        return ExitCode::from(2);
+    }
+    if args.iter().any(|arg| arg == "--import-dacp") {
+        if let [flag, path] = args.as_slice()
+            && flag == "--import-dacp"
+        {
+            return finish(dacp::Credential::import(std::path::Path::new(path)));
+        }
+        eprintln!("itunesha: Use --import-dacp FILE as a standalone command.");
+        return ExitCode::from(2);
+    }
     let command = match command::parse(&args) {
         Ok(command) => command,
         Err(error) => {
@@ -104,7 +135,11 @@ fn main() -> ExitCode {
         Command::Speaker(request) => {
             let json = request.json;
             speaker_timing::start(speaker_timing::requested(), entered);
-            let result = speaker::run(request);
+            let result = if use_dacp() {
+                dacp::run_speaker(request)
+            } else {
+                speaker::run(request)
+            };
             if let Some(trace) = speaker_timing::finish() {
                 eprintln!("{}", serde_json::json!({ "itunesha_timing": trace }));
             }
@@ -120,8 +155,23 @@ fn main() -> ExitCode {
                 }
             };
         }
+        Command::Transport(action) if use_dacp() => {
+            speaker_timing::start(speaker_timing::requested(), entered);
+            let result = dacp::run_transport(action);
+            if let Some(trace) = speaker_timing::finish() {
+                eprintln!("{}", serde_json::json!({ "itunesha_timing": trace }));
+            }
+            result
+        }
+        Command::PlayPlaylist(_) | Command::CheckPlaylist(_) if use_dacp() => {
+            Err("Playlist commands require the Windows compatibility backend.".into())
+        }
         request => run(request),
     };
+    finish(result)
+}
+
+fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -139,4 +189,12 @@ fn run(request: Command) -> Result<(), String> {
 #[cfg(not(windows))]
 fn run(_request: Command) -> Result<(), String> {
     Err("iTunes COM control requires Windows.".into())
+}
+
+fn use_dacp() -> bool {
+    !cfg!(windows)
+        || (std::env::var_os("ITUNESHA_BACKEND").as_deref() != Some(std::ffi::OsStr::new("legacy"))
+            && (dacp::configured()
+                || std::env::var_os("ITUNESHA_BACKEND").as_deref()
+                    == Some(std::ffi::OsStr::new("dacp"))))
 }
