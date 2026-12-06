@@ -23,6 +23,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BSTR, Interface, PCWSTR, PWSTR, VARIANT};
 
 use crate::speaker::{DesktopOperation, Report};
+use crate::speaker_timing::{self as timing, Trace};
 
 const START_WINDOW: Duration = Duration::from_secs(12);
 const RESULT_WINDOW: Duration = Duration::from_secs(60);
@@ -31,6 +32,13 @@ const RESULT_WINDOW: Duration = Duration::from_secs(60);
 struct Job {
     expires: u64,
     operation: DesktopOperation,
+    timing: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WorkerResult {
+    result: Result<Report, String>,
+    timing: Option<Trace>,
 }
 
 fn io<T>(value: std::io::Result<T>) -> Result<T, String> {
@@ -153,9 +161,11 @@ fn create_private_directory(path: &Path, sid: &str) -> Result<(), String> {
 }
 
 pub fn dispatch(directory: &Path, operation: DesktopOperation) -> Result<Report, String> {
+    let _span = timing::span("dispatch");
     if session()? != 0 {
         return run_desktop(directory, operation, None);
     }
+    let preparation = timing::span("job_prepare");
     let sid = current_sid()?;
     let id = format!("{:032x}", scheduler(unsafe { CoCreateGuid() })?.to_u128());
     let job_path = directory.join(format!("job-{id}"));
@@ -164,11 +174,16 @@ pub fn dispatch(directory: &Path, operation: DesktopOperation) -> Result<Report,
         let job = Job {
             expires: time() + START_WINDOW.as_secs(),
             operation,
+            timing: timing::requested(),
         };
         write_new(&job_path.join("request.json"), &job)?;
+        drop(preparation);
         launch(&id, &sid, &job_path)
     })();
-    let cleanup = clean_job(&job_path);
+    let cleanup = {
+        let _span = timing::span("job_cleanup");
+        clean_job(&job_path)
+    };
     match (result, cleanup) {
         (Ok(report), Ok(())) => Ok(report),
         (Err(error), Ok(())) => Err(error),
@@ -180,6 +195,21 @@ pub fn dispatch(directory: &Path, operation: DesktopOperation) -> Result<Report,
 }
 
 fn clean_job(directory: &Path) -> std::io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match remove_job_files(directory) {
+            Err(error)
+                if matches!(error.raw_os_error(), Some(32 | 33)) && Instant::now() < deadline =>
+            {
+                // A just-published result can still be held by Windows or a scanner.
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn remove_job_files(directory: &Path) -> std::io::Result<()> {
     for name in [
         "request.json",
         "started.json",
@@ -211,6 +241,7 @@ fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
     // SAFETY: Scheduler interfaces stay on this COM thread. The action runs only
     // this executable with a validated hexadecimal job ID under the caller's SID.
     unsafe {
+        let connection = timing::span("scheduler_connect");
         scheduler(CoInitializeEx(None, COINIT_MULTITHREADED).ok())?;
         let _apartment = Apartment;
         let service: ITaskService =
@@ -218,6 +249,8 @@ fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
         let empty = VARIANT::default();
         scheduler(service.Connect(&empty, &empty, &empty, &empty))?;
         let folder = scheduler(service.GetFolder(&BSTR::from("\\")))?;
+        drop(connection);
+        let registration = timing::span("task_register");
         let task = scheduler(service.NewTask(0))?;
         let principal = scheduler(task.Principal())?;
         scheduler(principal.SetUserId(&BSTR::from(sid)))?;
@@ -241,14 +274,20 @@ fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
             TASK_LOGON_INTERACTIVE_TOKEN,
             &empty,
         ))?;
+        drop(registration);
         let result = (|| {
+            let start = timing::span("task_run");
             scheduler(registered.Run(&empty))?;
+            drop(start);
+            let _wait = timing::span("result_wait");
             let deadline = Instant::now() + RESULT_WINDOW;
             loop {
                 match fs::read(directory.join("result.json")) {
                     Ok(bytes) => {
-                        return serde_json::from_slice::<Result<Report, String>>(&bytes)
-                            .map_err(|error| error.to_string())?;
+                        let envelope: WorkerResult =
+                            serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+                        timing::set_worker(envelope.timing);
+                        return envelope.result;
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error.to_string()),
@@ -263,6 +302,7 @@ fn launch(id: &str, sid: &str, directory: &Path) -> Result<Report, String> {
                 std::thread::sleep(Duration::from_millis(125));
             }
         })();
+        let _cleanup = timing::span("task_delete");
         let deleted = scheduler(folder.DeleteTask(&name, 0));
         match (result, deleted) {
             (result, Ok(())) => result,
@@ -279,14 +319,17 @@ fn run_desktop(
     operation: DesktopOperation,
     expires: Option<u64>,
 ) -> Result<Report, String> {
-    let _lock = lock(&directory.join("desktop.lock"), START_WINDOW)?;
+    let _lock = {
+        let _span = timing::span("desktop_lock");
+        lock(&directory.join("desktop.lock"), START_WINDOW)?
+    };
     if expires.is_some_and(|expiry| time() >= expiry) {
         return Err("The interactive speaker request expired before starting.".into());
     }
     crate::speaker::execute(operation)
 }
 
-pub fn worker(id: &str) -> Result<(), String> {
+pub fn worker(id: &str, entered: Instant) -> Result<(), String> {
     if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) || session()? == 0 {
         return Err("Invalid interactive speaker worker invocation.".into());
     }
@@ -297,9 +340,17 @@ pub fn worker(id: &str) -> Result<(), String> {
     let request = job_path.join("request.json");
     let job: Job =
         serde_json::from_slice(&io(fs::read(&request))?).map_err(|error| error.to_string())?;
+    timing::start(job.timing, entered);
+    timing::record_startup("worker_startup_and_request_read", entered);
+    let startup = timing::span("worker_claim");
     // Renaming the request grants one worker permission to execute it exactly once.
     io(fs::rename(request, job_path.join("started.json")))?;
+    drop(startup);
     let result = run_desktop(&directory, job.operation, Some(job.expires));
+    let result = WorkerResult {
+        result,
+        timing: timing::finish(),
+    };
     let pending = job_path.join("result.pending");
     write_new(&pending, &result)?;
     io(fs::rename(pending, job_path.join("result.json")))

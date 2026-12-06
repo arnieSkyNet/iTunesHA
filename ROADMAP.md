@@ -10,6 +10,7 @@
 | 0.1.5 | Add optional navigation timings and qualify Next and Previous. Further live tests require an isolated library after a playback-history side effect on the first case. |
 | 0.1.6 | Qualify all implemented transport, playlist and error paths on x86 desktop and x64 Store iTunes. |
 | 0.2.0 | Implement and qualify native speaker controls, per-user aliases and groups and one-shot interactive execution. |
+| 0.2.1 | Measure and optimise the one-shot speaker route and document bridge platform options. |
 | 0.3.x | Address provider or desktop limitations found in qualification and evaluate recovery after abrupt interruption. |
 | 0.9.x | Rehearse canaries, deployment and rollback. Validate automation and audio end to end. |
 | 1.0.0 | Release after acceptance, licensing review and owner approval. |

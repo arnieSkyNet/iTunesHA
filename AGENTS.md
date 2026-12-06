@@ -1,6 +1,6 @@
 # iTunesHA workspace
 
-The authorised v0.2.0 scope covers native Windows speaker development, release builds, documentation and live qualification of the candidate and existing controls. Normal iTunes playback-history updates during this exercise are permitted. Deliberate edits to tracks, metadata or library entries are excluded. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
+The authorised v0.2.1 scope covers speaker timing and optimisation, documentation, release builds, live qualification and staging the explicitly named test executable. Normal iTunes playback-history updates during this exercise are permitted. Deliberate edits to tracks, metadata or library entries are excluded. Dependency installation, production tests, configuration changes, deployment and subsequent implementation stages require separate approval. Use British English and distinguish design hypotheses from verified behaviour.
 
 ## Permanent Git boundary
 

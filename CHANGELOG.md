@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## 0.2.1
+
+- Add optional per-stage timings for local and Session 0 speaker commands.
+- Reduce repeated Windows UI Automation work and verify foreground restoration without taking focus back from a different application.
+- Clarify where iTunesHA and HA Bridge can run.
+
 ## 0.2.0
 
 - Add native Windows UI Automation speaker discovery and selection, compact JSON, per-user aliases and saved groups.

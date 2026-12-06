@@ -1,4 +1,4 @@
-﻿# Build iTunesHA
+# Build iTunesHA
 
 [Back to the README](../README.md)
 
@@ -14,5 +14,11 @@ foreach ($architecture in 'i686-pc-windows-msvc', 'x86_64-pc-windows-msvc') {
 ```
 
 Find the binaries at `target/<architecture>/release/itunesha.exe`. These binaries use the Microsoft Visual C++ runtime and Universal CRT. The same Rust source builds both variants.
+
+## Development from macOS or Linux
+
+You can clone, inspect and modify the Rust source from either platform. Cross-compiling a Windows executable may be possible with a suitable Windows target toolchain, linker and libraries. Run the result on Windows to test COM and UI Automation.
+
+A functional native macOS or Linux build would need platform-specific replacements for the Windows automation adapters. Reusable Rust components such as command parsing and speaker transaction logic could support future community ports. Native iTunesHA support currently covers Windows x86 and x64.
 
 The [test record](../TESTING.md) distinguishes automated checks, live observations and outstanding qualification. The [compatibility inventory](../SOURCE-INVENTORY.md) describes legacy argument precedence, no-ops and diagnostic commands. The diagram icons are original vector shapes created for this project.

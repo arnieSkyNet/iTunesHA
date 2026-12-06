@@ -4,6 +4,7 @@ mod itunes;
 mod speaker;
 #[cfg(windows)]
 mod speaker_session;
+mod speaker_timing;
 #[cfg(windows)]
 mod speaker_ui;
 
@@ -27,6 +28,7 @@ Pause toggles playback. --check-playlist looks up a name without activation.
 Use --check-com --attach-only to query the running-object table without activation.";
 
 fn main() -> ExitCode {
+    let entered = std::time::Instant::now();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(windows)]
     if let [flag, id] = args.as_slice()
@@ -35,7 +37,7 @@ fn main() -> ExitCode {
         return match id
             .to_str()
             .ok_or("Invalid worker ID.".into())
-            .and_then(speaker_session::worker)
+            .and_then(|id| speaker_session::worker(id, entered))
         {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -71,7 +73,12 @@ fn main() -> ExitCode {
         Command::NoOp => Ok(()),
         Command::Speaker(request) => {
             let json = request.json;
-            return match speaker::run(request) {
+            speaker_timing::start(speaker_timing::requested(), entered);
+            let result = speaker::run(request);
+            if let Some(trace) = speaker_timing::finish() {
+                eprintln!("{}", serde_json::json!({ "itunesha_timing": trace }));
+            }
+            return match result {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     if json {

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 948" width="420" height="948" role="img" aria-labelledby="title desc">
 <title id="title">Playlist selection</title>
-<desc id="desc">Human voice command. Alexa, play Evening Mix. Amazon Alexa. Recognises the voice command. Alexa routine. Evening Mix routine. Virtual light bulb. On → play Evening Mix. HA Bridge. Runs on Linux or a Raspberry Pi. Configured command. Runs the SSH client for this action. SSH connection. Reaches the Windows computer. iTunesHA.exe. playlist=Evening Mix (one argument). Native iTunes interface. iTunes COM · Reveal / PlayFirstTrack. iTunes result. Opens the playlist and plays its first track</desc>
+<desc id="desc">Human voice command. Alexa, play Evening Mix. Amazon Alexa. Recognises the voice command. Alexa routine. Evening Mix routine. Virtual light bulb. On → play Evening Mix. HA Bridge. Java application on the bridge host. Configured command. Runs SSH for a separate host. SSH connection. Connects to the Windows iTunes host. iTunesHA.exe. playlist=Evening Mix (one argument). Native iTunes interface. iTunes COM · Reveal / PlayFirstTrack. iTunes result. Opens the playlist and plays its first track</desc>
 <rect width="420" height="948" rx="20" fill="#102031"/>
   <rect x="14" y="16" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <path d="M210 88v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -26,17 +26,17 @@
   <path d="M210 464v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <g transform="translate(34 415) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01"/></g>
   <text x="84" y="421" font-family="system-ui,sans-serif" font-size="20" fill="#edf7ff" font-weight="700">HA Bridge</text>
-  <text x="84" y="443" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Runs on Linux or a Raspberry Pi</text>
+  <text x="84" y="443" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Java application on the bridge host</text>
   <rect x="14" y="486" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <path d="M210 558v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <g transform="translate(34 509) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 8 4 4-4 4m7 0h5"/></g>
   <text x="84" y="515" font-family="system-ui,sans-serif" font-size="20" fill="#edf7ff" font-weight="700">Configured command</text>
-  <text x="84" y="537" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Runs the SSH client for this action</text>
+  <text x="84" y="537" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Runs SSH for a separate host</text>
   <rect x="14" y="580" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <path d="M210 652v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <g transform="translate(34 603) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m10 14 4-4m-7 7-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 10a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-1 1" transform="translate(1 0) scale(.9)"/></g>
   <text x="84" y="609" font-family="system-ui,sans-serif" font-size="20" fill="#edf7ff" font-weight="700">SSH connection</text>
-  <text x="84" y="631" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Reaches the Windows computer</text>
+  <text x="84" y="631" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Connects to the Windows iTunes host</text>
   <rect x="14" y="674" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <path d="M210 746v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <g transform="translate(34 697) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 8 4 4-4 4m7 0h5"/></g>

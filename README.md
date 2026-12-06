@@ -1,6 +1,6 @@
-﻿# iTunesHA
+# iTunesHA
 
-Play and pause iTunes, change tracks, shuffle, start a playlist or choose speakers from a Windows command line. Run it directly or connect it to voice routines with Alexa, HA Bridge and SSH.
+Play and pause iTunes, change tracks, shuffle, start a playlist or choose speakers from a Windows command line. Run it directly or connect it to Alexa with HA Bridge. The bridge is a separate Java application and can run on another computer or on the same Windows machine. [Official HA Bridge repository](https://github.com/bwssytems/ha-bridge)
 
 ![Voice commands pass through Amazon Alexa to play, pause or resume iTunes](docs/images/voice-to-itunes.svg)
 
@@ -8,7 +8,7 @@ Play and pause iTunes, change tracks, shuffle, start a playlist or choose speake
 
 ## Install and run
 
-For iTunesHA **0.2.0**, use the **x86** build for 32-bit Windows or the **x64** build for 64-bit Windows. Put `itunesha.exe` in a folder you can access and open PowerShell there. iTunes must be installed. For speaker commands, open the main iTunes window in your Windows desktop session.
+For iTunesHA **0.2.1**, use the **x86** build for 32-bit Windows or the **x64** build for 64-bit Windows. Put `itunesha.exe` in a folder you can access and open PowerShell there. iTunes must be installed. For speaker commands, open the main iTunes window in your Windows desktop session.
 
 ```powershell
 .\itunesha.exe action=Play
@@ -23,5 +23,7 @@ For iTunesHA **0.2.0**, use the **x86** build for 32-bit Windows or the **x64** 
 | [Shuffle](docs/HOW-IT-WORKS.md#shuffle) | `action=Shuffle` toggles the current playlist setting. |
 | [Playlist selection](docs/HOW-IT-WORKS.md#playlist-selection) | `'playlist=Evening Mix'` |
 | [Speaker selection](docs/HOW-IT-WORKS.md#speaker-selection) | `--set-speakers 'Study Speaker'` |
+
+iTunesHA uses Windows COM and Windows UI Automation. [Building from source](docs/BUILDING.md#development-from-macos-or-linux) explains what developers can do from macOS or Linux.
 
 See the [speaker command reference](docs/SPEAKERS.md) for aliases, groups, multiple outputs and remote use. See [building from source](docs/BUILDING.md) for build commands and qualification status.

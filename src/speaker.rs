@@ -337,11 +337,16 @@ pub fn execute(operation: DesktopOperation) -> Result<Report, String> {
 #[cfg(windows)]
 pub fn run(request: Request) -> Result<(), String> {
     use crate::speaker_session::{dispatch, lock, profile};
+    let _span = crate::speaker_timing::span("speaker_command");
+    let preparation = crate::speaker_timing::span("request_prepare");
     let directory = profile()?;
-    let _lock = lock(
-        &directory.join("speakers.lock"),
-        std::time::Duration::from_secs(75),
-    )?;
+    let _lock = {
+        let _span = crate::speaker_timing::span("request_lock");
+        lock(
+            &directory.join("speakers.lock"),
+            std::time::Duration::from_secs(75),
+        )?
+    };
 
     let path = directory.join("speakers.json");
     let mut config: Config = match fs::read(&path) {
@@ -350,6 +355,7 @@ pub fn run(request: Request) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
         Err(error) => return Err(error.to_string()),
     };
+    drop(preparation);
     match request.operation {
         Operation::List(active_only) => {
             let report = dispatch(&directory, DesktopOperation::List(active_only))?;

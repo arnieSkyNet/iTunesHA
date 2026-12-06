@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+﻿use std::collections::{BTreeMap, BTreeSet};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
@@ -13,11 +16,12 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW, SetForegroundWindow,
+    IsChild, IsWindow, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW, SetForegroundWindow,
 };
 use windows::core::{BSTR, PWSTR, VARIANT};
 
 use crate::speaker::{Backend, Report, Snapshot, Speaker};
+use crate::speaker_timing as timing;
 
 const POLL: Duration = Duration::from_millis(100);
 const SETTLE: Duration = Duration::from_secs(3);
@@ -41,6 +45,13 @@ struct Control {
     pattern: IUIAutomationTogglePattern,
 }
 
+#[derive(Clone)]
+struct Panel {
+    window: HWND,
+    table: HWND,
+    element: IUIAutomationElement,
+}
+
 pub struct Desktop {
     automation: IUIAutomation,
     button: IUIAutomationElement,
@@ -48,14 +59,17 @@ pub struct Desktop {
     main: HWND,
     owns_popup: bool,
     foreground: HWND,
+    foreground_thread: u32,
     foreground_process: u32,
     focus: Option<IUIAutomationElement>,
     checkbox_column: Option<i32>,
+    panel: Option<Panel>,
 }
 
 pub fn with_backend(
     f: impl FnOnce(&mut Desktop) -> Result<Report, String>,
 ) -> Result<Report, String> {
+    let discovery = timing::span("uia_initialise_and_find_player");
     // SAFETY: All UIA references stay on the current thread and are dropped before COM uninitialises.
     unsafe {
         let mut session = 0;
@@ -69,17 +83,20 @@ pub fn with_backend(
             uia(CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))?;
         let id: VARIANT = BSTR::from("ITID:4001").into();
         let condition = uia(automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id))?;
+        let candidates = itunes_processes()?;
+        let visible = cache(&automation, &[UIA_IsOffscreenPropertyId])?;
         let mut buttons = Vec::new();
         for hwnd in visible_windows()? {
             let pid = owner(hwnd);
-            if !is_itunes(pid) {
+            if !candidates.contains(&pid) || !is_itunes(pid) {
                 continue;
             }
             let window = uia(automation.ElementFromHandle(hwnd))?;
-            let matches = uia(window.FindAll(TreeScope_Descendants, &condition))?;
+            let matches =
+                uia(window.FindAllBuildCache(TreeScope_Descendants, &condition, &visible))?;
             for index in 0..uia(matches.Length())? {
                 let button = uia(matches.GetElement(index))?;
-                if !uia(button.CurrentIsOffscreen())?.as_bool() {
+                if !uia(button.CachedIsOffscreen())?.as_bool() {
                     buttons.push((button, pid as i32, hwnd));
                 }
             }
@@ -90,6 +107,7 @@ pub fn with_backend(
         let foreground = GetForegroundWindow();
         let mut desktop = Desktop {
             foreground,
+            foreground_thread: GetWindowThreadProcessId(foreground, None),
             foreground_process: owner(foreground),
             focus: automation.GetFocusedElement().ok(),
             automation,
@@ -98,9 +116,14 @@ pub fn with_backend(
             main: *main,
             owns_popup: false,
             checkbox_column: None,
+            panel: None,
         };
+        drop(discovery);
         let result = f(&mut desktop);
-        let cleanup = desktop.close();
+        let cleanup = {
+            let _span = timing::span("desktop_cleanup");
+            desktop.close()
+        };
         match (result, cleanup) {
             (Ok(result), Ok(())) => Ok(result),
             (Err(error), Ok(())) => Err(error),
@@ -134,6 +157,50 @@ fn visible_windows() -> Result<Vec<HWND>, String> {
     // SAFETY: EnumWindows does not retain the context pointer.
     uia(unsafe { EnumWindows(Some(visit), LPARAM(&mut windows as *mut Vec<HWND> as isize)) })?;
     Ok(windows)
+}
+
+fn cache(
+    automation: &IUIAutomation,
+    properties: &[UIA_PROPERTY_ID],
+) -> Result<IUIAutomationCacheRequest, String> {
+    // SAFETY: The request and properties stay on the automation thread.
+    unsafe {
+        let request = uia(automation.CreateCacheRequest())?;
+        for property in properties {
+            uia(request.AddProperty(*property))?;
+        }
+        Ok(request)
+    }
+}
+
+fn itunes_processes() -> Result<BTreeSet<u32>, String> {
+    use windows::Win32::Foundation::ERROR_NO_MORE_FILES;
+    // SAFETY: The snapshot is closed on all paths, and the entry is sized for Toolhelp.
+    unsafe {
+        let snapshot = uia(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0))?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut status = Process32FirstW(snapshot, &mut entry);
+        let mut ids = BTreeSet::new();
+        while status.is_ok() {
+            let name = entry
+                .szExeFile
+                .split(|unit| *unit == 0)
+                .next()
+                .unwrap_or_default();
+            if String::from_utf16_lossy(name).eq_ignore_ascii_case("iTunes.exe") {
+                ids.insert(entry.th32ProcessID);
+            }
+            status = Process32NextW(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        if status.is_err_and(|error| error.code() != ERROR_NO_MORE_FILES.to_hresult()) {
+            return Err("Could not enumerate the iTunes process.".into());
+        }
+        Ok(ids)
+    }
 }
 
 fn is_itunes(pid: u32) -> bool {
@@ -186,8 +253,11 @@ fn focus_window(hwnd: HWND) -> bool {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     // SAFETY: Any attached input queues are detached immediately on this thread.
     unsafe {
-        if GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd).as_bool() {
-            return GetForegroundWindow() == hwnd;
+        if GetForegroundWindow() == hwnd {
+            return true;
+        }
+        if SetForegroundWindow(hwnd).as_bool() {
+            return wait_for_foreground(hwnd);
         }
         // AttachThreadInput requires a message queue on the automation thread.
         let mut message = MSG::default();
@@ -197,11 +267,29 @@ fn focus_window(hwnd: HWND) -> bool {
         let attached = foreground != 0
             && foreground != current
             && AttachThreadInput(current, foreground, true).as_bool();
-        let _ = SetForegroundWindow(hwnd);
+        let accepted = SetForegroundWindow(hwnd).as_bool();
         if attached {
             let _ = AttachThreadInput(current, foreground, false);
         }
-        GetForegroundWindow() == hwnd
+        if accepted {
+            wait_for_foreground(hwnd)
+        } else {
+            GetForegroundWindow() == hwnd
+        }
+    }
+}
+
+fn wait_for_foreground(hwnd: HWND) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(250);
+    loop {
+        // SAFETY: GetForegroundWindow returns a handle by value.
+        if unsafe { GetForegroundWindow() } == hwnd {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        sleep(Duration::from_millis(10));
     }
 }
 
@@ -228,34 +316,53 @@ fn visible_children(hwnd: HWND) -> Vec<HWND> {
 }
 
 impl Desktop {
-    fn popup(&self) -> Result<Option<(IUIAutomationElement, HWND)>, String> {
-        // SAFETY: UIA element and window handles are queried synchronously.
-        unsafe {
-            let mut found = None;
-            for hwnd in visible_windows()? {
-                if hwnd == self.main
-                    || owner(hwnd) != self.process as u32
-                    || table_window(hwnd).is_none()
-                {
-                    continue;
-                }
-                let pane = uia(self.automation.ElementFromHandle(hwnd))?;
-                if found.replace((pane, hwnd)).is_some() {
-                    return Err("Multiple iTunes AirPlay panels are visible.".into());
-                }
+    fn popup_handles(&self) -> Result<Option<(HWND, HWND)>, String> {
+        let mut found = None;
+        for hwnd in visible_windows()? {
+            if hwnd != self.main
+                && owner(hwnd) == self.process as u32
+                && let Some(table) = table_window(hwnd)
+                && found.replace((hwnd, table)).is_some()
+            {
+                return Err("Multiple iTunes AirPlay panels are visible.".into());
             }
-            Ok(found)
         }
+        Ok(found)
     }
 
-    fn open(&mut self) -> Result<(IUIAutomationElement, HWND), String> {
-        if let Some(popup) = self.popup()? {
+    fn read_panel(&mut self, window: HWND, table: HWND) -> Result<Panel, String> {
+        // SAFETY: The panel HWND was enumerated from the iTunes desktop.
+        let element = uia(unsafe { self.automation.ElementFromHandle(window) })?;
+        let panel = Panel {
+            window,
+            table,
+            element,
+        };
+        self.panel = Some(panel.clone());
+        Ok(panel)
+    }
+
+    fn open(&mut self) -> Result<Panel, String> {
+        let _span = timing::span("airplay_open_or_find");
+        // SAFETY: Validate the live panel identity before reusing its UIA root.
+        unsafe {
+            if let Some(panel) = &self.panel
+                && GetForegroundWindow() == panel.window
+                && IsWindowVisible(panel.window).as_bool()
+                && IsWindowVisible(panel.table).as_bool()
+                && owner(panel.window) == self.process as u32
+                && IsChild(panel.window, panel.table).as_bool()
+            {
+                return Ok(panel.clone());
+            }
+        }
+        self.panel = None;
+        if let Some((window, table)) = self.popup_handles()? {
             // SAFETY: Reclaim focus only from this request's iTunes main window.
             if self.owns_popup && unsafe { GetForegroundWindow() } == self.main {
-                let _ = focus_window(popup.1);
-                sleep(POLL);
+                let _ = focus_window(window);
             }
-            return Ok(popup);
+            return self.read_panel(window, table);
         }
         // SAFETY: Invoke and Focus are UIA operations on the discovered iTunes control.
         unsafe {
@@ -284,12 +391,12 @@ impl Desktop {
         }
         let deadline = Instant::now() + SETTLE;
         loop {
-            if let Some(popup) = self.popup()? {
+            if let Some((window, table)) = self.popup_handles()? {
                 // SAFETY: This reads the current foreground handle without dereferencing it.
                 if unsafe { GetForegroundWindow() } == self.main {
-                    let _ = focus_window(popup.1);
+                    let _ = focus_window(window);
                 }
-                return Ok(popup);
+                return self.read_panel(window, table);
             }
             if Instant::now() >= deadline {
                 return Err("The iTunes AirPlay panel did not open.".into());
@@ -302,9 +409,10 @@ impl Desktop {
         if !self.owns_popup {
             return Ok(());
         }
+        let dismissal = timing::span("airplay_dismiss");
         // SAFETY: The focused AirPlay panel is verified before sending Escape.
         unsafe {
-            if let Some((_, hwnd)) = self.popup()? {
+            if let Some((hwnd, _)) = self.popup_handles()? {
                 if GetForegroundWindow() != hwnd {
                     return Err("The AirPlay panel lost focus before cleanup.".into());
                 }
@@ -327,20 +435,34 @@ impl Desktop {
                     return Err("Could not close the iTunes AirPlay panel with Escape.".into());
                 }
                 let deadline = Instant::now() + SETTLE;
-                while self.popup()?.is_some() {
+                while self.popup_handles()?.is_some() {
                     if Instant::now() >= deadline {
                         return Err("The AirPlay panel did not close.".into());
                     }
                     sleep(POLL);
                 }
             }
+            drop(dismissal);
+            let _span = timing::span("foreground_restore");
             if !IsWindow(self.foreground).as_bool()
                 || owner(self.foreground) != self.foreground_process
+                || GetWindowThreadProcessId(self.foreground, None) != self.foreground_thread
+                || !IsWindowVisible(self.foreground).as_bool()
             {
                 return Ok(());
             }
-            if GetForegroundWindow() != self.foreground && !focus_window(self.foreground) {
-                return Err("Could not restore the original foreground window.".into());
+            let current = GetForegroundWindow();
+            if current != self.foreground {
+                if owner(current) != self.process as u32 {
+                    // Windows or the user has already selected a different application.
+                    return Ok(());
+                }
+                if !focus_window(self.foreground) {
+                    return Err(
+                        "Windows did not allow restoration of the original foreground window."
+                            .into(),
+                    );
+                }
             }
             if let Some(original) = &self.focus {
                 let focused = uia(self.automation.GetFocusedElement())?;
@@ -353,7 +475,12 @@ impl Desktop {
     }
 
     fn controls(&mut self) -> Result<BTreeMap<String, Control>, String> {
-        let (pane, hwnd) = self.open()?;
+        let _span = timing::span("uia_snapshot");
+        let Panel {
+            window: hwnd,
+            table,
+            element: pane,
+        } = self.open()?;
         // SAFETY: Tree and hit-testing calls only inspect current UIA properties.
         unsafe {
             if GetForegroundWindow() != hwnd {
@@ -376,11 +503,11 @@ impl Desktop {
                         controls.clear();
                         break;
                     }
-                    insert(&mut controls, name, element)?;
+                    insert(&mut controls, name, element, false)?;
                 }
             }
             if controls.is_empty() {
-                controls = self.provider_rows(hwnd)?;
+                controls = self.provider_rows(hwnd, table)?;
             }
             if controls.is_empty() || GetForegroundWindow() != hwnd {
                 return Err("Could not read the iTunes AirPlay output controls.".into());
@@ -389,14 +516,17 @@ impl Desktop {
         }
     }
 
-    fn provider_rows(&mut self, hwnd: HWND) -> Result<BTreeMap<String, Control>, String> {
+    fn provider_rows(
+        &mut self,
+        hwnd: HWND,
+        table: HWND,
+    ) -> Result<BTreeMap<String, Control>, String> {
         // Classic iTunes exposes separate label HWNDs and virtual checkboxes.
         // Probe the live row bounds through UIA, with no mouse input.
+        let _span = timing::span("uia_provider_rows");
         let mut controls = BTreeMap::new();
         // SAFETY: The UIA points are computed from the current panel and label bounds.
         unsafe {
-            let table =
-                table_window(hwnd).ok_or("The AirPlay output table closed during discovery.")?;
             let table = uia(self.automation.ElementFromHandle(table))?;
             let area = uia(table.CurrentBoundingRectangle())?;
             if area.left >= area.right || area.right - area.left > 8192 {
@@ -404,17 +534,35 @@ impl Desktop {
             }
             let deadline = Instant::now() + Duration::from_secs(10);
             let mut seen = Vec::new();
+            let rows = cache(
+                &self.automation,
+                &[
+                    UIA_ControlTypePropertyId,
+                    UIA_NamePropertyId,
+                    UIA_BoundingRectanglePropertyId,
+                ],
+            )?;
+            let hits = cache(
+                &self.automation,
+                &[
+                    UIA_ProcessIdPropertyId,
+                    UIA_ControlTypePropertyId,
+                    UIA_IsEnabledPropertyId,
+                    UIA_ToggleToggleStatePropertyId,
+                ],
+            )?;
+            uia(hits.AddPattern(UIA_TogglePatternId))?;
             let mut labels = 0;
             let mut checkbox_column = self
                 .checkbox_column
                 .filter(|x| (area.left..area.right).contains(x));
             for handle in visible_children(hwnd) {
-                let label = uia(self.automation.ElementFromHandle(handle))?;
-                if uia(label.CurrentControlType())? != UIA_TextControlTypeId {
+                let label = uia(self.automation.ElementFromHandleBuildCache(handle, &rows))?;
+                if uia(label.CachedControlType())? != UIA_TextControlTypeId {
                     continue;
                 }
-                let name = uia(label.CurrentName())?.to_string();
-                let rect = uia(label.CurrentBoundingRectangle())?;
+                let name = uia(label.CachedName())?.to_string();
+                let rect = uia(label.CachedBoundingRectangle())?;
                 if name.is_empty() || rect.bottom <= rect.top {
                     continue;
                 }
@@ -436,11 +584,14 @@ impl Desktop {
                     if Instant::now() >= deadline {
                         return Err("The AirPlay panel discovery timed out.".into());
                     }
-                    let Ok(element) = self.automation.ElementFromPoint(POINT { x, y }) else {
+                    let Ok(element) = self
+                        .automation
+                        .ElementFromPointBuildCache(POINT { x, y }, &hits)
+                    else {
                         continue;
                     };
-                    if uia(element.CurrentProcessId())? != self.process
-                        || uia(element.CurrentControlType())? != UIA_CheckBoxControlTypeId
+                    if uia(element.CachedProcessId())? != self.process
+                        || uia(element.CachedControlType())? != UIA_CheckBoxControlTypeId
                     {
                         continue;
                     }
@@ -453,7 +604,7 @@ impl Desktop {
                     }
                     seen.push(element.clone());
                     checkbox_column = Some(x);
-                    insert(&mut controls, name, element)?;
+                    insert(&mut controls, name, element, true)?;
                     break;
                 }
             }
@@ -472,17 +623,29 @@ fn insert(
     controls: &mut BTreeMap<String, Control>,
     name: String,
     element: IUIAutomationElement,
+    cached: bool,
 ) -> Result<(), String> {
     // SAFETY: Read the supported pattern and current state from this UIA element.
     unsafe {
-        let pattern: IUIAutomationTogglePattern =
-            uia(element.GetCurrentPatternAs(UIA_TogglePatternId))?;
-        let selected = match uia(pattern.CurrentToggleState())? {
+        let (pattern, selected, enabled) = if cached {
+            let pattern: IUIAutomationTogglePattern =
+                uia(element.GetCachedPatternAs(UIA_TogglePatternId))?;
+            let selected = uia(pattern.CachedToggleState())?;
+            let enabled = uia(element.CachedIsEnabled())?;
+            (pattern, selected, enabled)
+        } else {
+            let pattern: IUIAutomationTogglePattern =
+                uia(element.GetCurrentPatternAs(UIA_TogglePatternId))?;
+            let selected = uia(pattern.CurrentToggleState())?;
+            let enabled = uia(element.CurrentIsEnabled())?;
+            (pattern, selected, enabled)
+        };
+        let selected = match selected {
             value if value == ToggleState_On => true,
             value if value == ToggleState_Off => false,
             _ => return Err(format!("Indeterminate speaker state: {name:?}")),
         };
-        let enabled = uia(element.CurrentIsEnabled())?.as_bool();
+        let enabled = enabled.as_bool();
         if controls
             .insert(
                 name.clone(),
@@ -513,11 +676,14 @@ impl Backend for Desktop {
     }
 
     fn toggle(&mut self, name: &str, before: &Snapshot) -> Result<Snapshot, String> {
+        let preflight = timing::span("toggle_preflight");
         let controls = self.controls()?;
         if snapshot(&controls) != *before {
             return Err("The speaker controls changed before the toggle.".into());
         }
         let target = &controls[name];
+        drop(preflight);
+        let toggle = timing::span("toggle_call");
         // SAFETY: The control is freshly resolved within the foreground iTunes panel.
         unsafe {
             if !uia(target.element.CurrentIsEnabled())?.as_bool() {
@@ -525,6 +691,8 @@ impl Backend for Desktop {
             }
             uia(target.pattern.Toggle())?;
         }
+        drop(toggle);
+        let _span = timing::span("toggle_verification");
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             sleep(POLL);

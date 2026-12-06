@@ -78,3 +78,50 @@ The private local HA Bridge migration fixture verified dry run, backup, targetin
 - Automated read-back observes iTunes selection and playback state. Audible output and gap duration were outside observation. Other iTunes versions, unusually large or clipped AirPlay panels and locked desktops remain outside this matrix.
 
 In the measured Store desktop speaker run, discovery took 1.55 s, single-output switches took 1.56–1.92 s and the playing removal took 4.59 s. On the classic guest, CLI wall time including interactive task launch was 8.60 s for discovery, 10.35–14.80 s for single-output switches, 5.95 s for an identical selection and 30.47 s for a playing switch. These are individual observations and do not measure audible readiness or the SSH network round trip.
+
+## 0.2.1 acceptance and performance
+
+On 6 December 2026 the owner manually verified v0.2.0 switching between each individual output and both outputs over SSH to classic x86 iTunes. Music remained audible throughout. The Rust CLI returned in 15.318 s for an exclusive switch and 8.369 s for a two-output request. The owner noted an audible switch approximately 68 s after invocation and observed one foreground restoration warning.
+
+The original VBScript took 27.083 s from both outputs to the second output, 20.833 s from the second output to the first, and 20.394 s from the first output to both. These owner measurements are individual observations. CLI completion, UI Automation selection confirmation and audible routing are separate observations. The 13 s target applies to audible switching and requires listening or an external audio measurement.
+
+### Classic guest timings
+
+A Windows child-process stopwatch excluded the SSH network round trip. Each timed cycle used the same paused playback state and selection order. The instrumented v0.2.0 run completed one comparable cycle through the invalid-request case. A transient sharing violation during cleanup then stopped that run, and the harness restored the original selection. The final v0.2.1 run exercised three cycles and returned the expected status for each request. Untimed v0.2.0 startup probes measured 36–56 ms, and three active-output queries were 6.15–7.10 s.
+
+| Case | Instrumented v0.2.0 | v0.2.1, three samples |
+| --- | ---: | ---: |
+| Launch and exit with --version | 113 ms | 72–184 ms |
+| List all outputs | 7.00 s | 5.44–10.47 s |
+| Exclusive switch | 8.82 s | 7.90–12.47 s |
+| Select both outputs | 9.68 s | 7.39–7.85 s |
+| Repeat the same selection | 9.83 s | 6.69–7.51 s |
+| Reject an invalid output | 7.50 s | 6.02–7.04 s |
+
+For the v0.2.1 discovery, exclusive, both-output and no-op cases, the observed stages were as follows. Snapshot and verification spans can overlap. Launch and delivery are approximate same-host clock differences.
+
+| Stage | v0.2.1 observed range |
+| --- | ---: |
+| Request preparation and configuration | 1–3 ms |
+| Private job setup | 5–92 ms |
+| Scheduler connection | 7–49 ms |
+| Task registration | 35–212 ms |
+| Task launch to worker entry | 0.61–1.70 s |
+| Worker entry to decoded request | 2–203 ms |
+| Initialise UI Automation and find iTunes | 1.49–5.01 s |
+| Read AirPlay snapshots, combined | 2.08–7.10 s |
+| Resolve or open the AirPlay panel, within snapshots | 1.15–3.67 s |
+| Locate and read fallback rows, within snapshots | 0.28–1.58 s |
+| Toggle API calls, combined where applicable | 7–27 ms |
+| Verify requested toggles | 0.50–1.33 s |
+| Dismiss panel and verify foreground | 0.23–0.55 s plus 0.42–0.79 s |
+| Worker result publishing and parent receipt, estimated | 25–141 ms |
+| Delete task and remove job files | 4–9 ms combined |
+
+The measured work is mainly UI Automation initialisation and panel reads. Task registration and deletion are comparatively small. The two-output and no-op samples were faster than the instrumented baseline. Exclusive switch and discovery times varied across samples. A resident process would add lifecycle and security work, and these traces do not establish an audible benefit from that design. The one-shot architecture remains in use. No foreground warning occurred in the final three-cycle guest run. Playback-state checks cannot establish the 13 s audible target.
+
+### Store desktop and regression coverage
+
+The Store x64 desktop run passed discovery (1.11 s), both exclusive directions (1.56 s and 1.59 s), both-output selection (1.40 s), a repeated no-op (1.26 s), invalid output (1.13 s), last-output rejection and concurrent no-ops. Removing one of two outputs while playing took 4.20 s. COM read-back confirmed the same track, playing state and advancing playhead. The earlier instrumented Store run encountered an exclusive switch that iTunes did not confirm and successfully restored the prior selection. The final run restored the starting output set and closed the qualification instance. The existing Store SSH access limitation was outside this rerun.
+
+Both native Windows targets passed formatting, Clippy with warnings denied, 16 automated tests each and release builds. On classic x86, the candidate also passed concurrent requests and a playing output removal, then restored the original paused playhead and selected outputs. Both installations passed Play, Pause, resume, Next, Previous, Shuffle and ordinary and Smart Playlist regression cases. The classic regression observed normal playback-history updates. The deployed executable's hash matched before and after staging and live qualification.
