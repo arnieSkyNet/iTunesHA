@@ -1,4 +1,4 @@
-# Testing requirements
+﻿# Testing requirements
 
 Verify PE32 output and runtime dependencies on 32-bit Windows 10. Compare legacy and candidate commands from equivalent player state. Test case sensitivity, Unicode and shell quoting, duplicate and mixed arguments, missing playlists, track boundaries, shuffle, exit status and output streams.
 
@@ -59,3 +59,22 @@ The following results apply to the two tested installations. The x86 comparison 
 The original track, playhead, playback context, paused state and shuffle setting were read back after testing on each player. Normal playback history was permitted during the exercise. No deliberate library edits were used in the matrix. No compatibility change to the transport or playlist dispatch code was needed.
 
 In the measured x86 guest runs, Next/Previous process wall time was approximately 360?1,253 ms for Rust and 519?806 ms for the original. Shuffle took 234?263 ms and 386?438 ms respectively. The measured playlist calls overlapped in wall time. Rust timing output separates transport invocation from COM connection. Process wall time includes startup and excludes SSH. Sample times vary with the operation and iTunes state.
+
+## 0.2.0 qualification
+
+Both native MSVC targets passed formatting, Clippy with all warnings denied and 15 automated tests each. Both release binaries were built and examined as PE32 (x86) and PE32+ (x64). Automated speaker cases exercise exact names and selectors, no-op and invalid requests, enable-before-disable ordering, the sole-active checkbox guard and rollback following a lost toggle acknowledgement.
+
+The existing COM transport uses the same adapter. Regression runs covered Play and Pause in both starting states, resume via Play, the literal Resume no-op, Next and Previous, shuffle, ordinary and Smart Playlists, diagnostic failures and invalid arguments.
+
+On the classic guest, per-process Next and Previous times overlapped between Rust (about 0.50â€“2.06 s) and VBScript (about 0.54â€“1.54 s). The two measured Rust shuffle samples were 99â€“142 ms versus 303â€“361 ms for the original. These measurements include process startup and exclude SSH transport. They describe the observed samples and do not isolate installation or system load effects.
+
+The private local HA Bridge migration fixture verified dry run, backup, targeting, read-back and rollback with simulated API responses. No production bridge write was exercised.
+
+### Live speaker and session observations
+
+- Store x64 passed the desktop speaker matrix, including exact single and multiple selection, both legacy orderings, aliases, groups, add/remove, zero-output and invalid-name rejection, repeated no-op requests and two concurrent calls. One live exclusive switch while playing was rejected and the original selection was recovered and verified. Removing one of two active outputs during playback preserved track identity, playing state and advancing playhead.
+- Classic x86 was exercised through an authenticated SSH session in Session 0. The worker ran in the existing iTunes desktop session. The same selection, configuration, error, idempotence and concurrency matrix passed over SSH. Speaker selection while playing preserved track identity, playing state and advancing playhead. The harness restored the original outputs and paused playhead.
+- Store x64 desktop tests ran on the signed-in Windows desktop. The existing SSH service did not accept the available unattended credentials for that account. Store Session 0 remains unqualified.
+- Automated read-back observes iTunes selection and playback state. Audible output and gap duration were outside observation. Other iTunes versions, unusually large or clipped AirPlay panels and locked desktops remain outside this matrix.
+
+In the measured Store desktop speaker run, discovery took 1.55 s, single-output switches took 1.56–1.92 s and the playing removal took 4.59 s. On the classic guest, CLI wall time including interactive task launch was 8.60 s for discovery, 10.35–14.80 s for single-output switches, 5.95 s for an identical selection and 30.47 s for a playing switch. These are individual observations and do not measure audible readiness or the SSH network round trip.

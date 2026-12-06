@@ -9,9 +9,9 @@
 | 0.1.4 | Qualify Play, Pause toggle and resume, with separate COM connection and command timings. |
 | 0.1.5 | Add optional navigation timings and qualify Next and Previous. Further live tests require an isolated library after a playback-history side effect on the first case. |
 | 0.1.6 | Qualify all implemented transport, playlist and error paths on x86 desktop and x64 Store iTunes. |
-| 0.2.x | Prototype x86 interactive UI Automation. Compare a one-shot worker and resident agent. |
-| 0.3.x | If justified, add local IPC, readiness, recovery and a compatibility adapter. |
+| 0.2.0 | Implement and qualify native speaker controls, per-user aliases and groups and one-shot interactive execution. |
+| 0.3.x | Address provider or desktop limitations found in qualification and evaluate recovery after abrupt interruption. |
 | 0.9.x | Rehearse canaries, deployment and rollback. Validate automation and audio end to end. |
 | 1.0.0 | Release after acceptance, licensing review and owner approval. |
 
-Next, review a safe approach to live playlist qualification. Use an isolated library or an approved maintenance window for mutating playback tests. Open decisions include legacy log compatibility, migration of fixed-playlist entry points, native x86 UI Automation support, locked-desktop behaviour and performance thresholds. Use observed data to decide whether to ship a resident worker.
+Use qualification results to assess speaker compatibility across iTunes versions, display arrangements and locked desktops. Production rollout requires owner approval.

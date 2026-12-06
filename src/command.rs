@@ -2,6 +2,7 @@ use std::ffi::OsString;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
+    Speaker(crate::speaker::Request),
     Help,
     Version,
     NoOp,
@@ -22,16 +23,22 @@ pub enum Transport {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
-    InvalidUnicode,
-    InvalidProbe,
-    UnsupportedSpeaker,
+    Unicode,
+    Probe,
+    SpeakerSyntax,
 }
 
 pub fn parse(args: &[OsString]) -> Result<Command, ParseError> {
     let args: Vec<_> = args
         .iter()
-        .map(|arg| arg.to_str().ok_or(ParseError::InvalidUnicode))
+        .map(|arg| arg.to_str().ok_or(ParseError::Unicode))
         .collect::<Result<_, _>>()?;
+
+    if let Some(request) = crate::speaker::parse(&args) {
+        return request
+            .map(Command::Speaker)
+            .map_err(|()| ParseError::SpeakerSyntax);
+    }
 
     match args.as_slice() {
         ["--help"] => return Ok(Command::Help),
@@ -39,12 +46,12 @@ pub fn parse(args: &[OsString]) -> Result<Command, ParseError> {
         ["--check-com"] => return Ok(Command::CheckCom { attach_only: false }),
         ["--check-com", "--attach-only"] => return Ok(Command::CheckCom { attach_only: true }),
         _ if args.contains(&"--check-com") || args.contains(&"--attach-only") => {
-            return Err(ParseError::InvalidProbe);
+            return Err(ParseError::Probe);
         }
         ["--check-playlist", name] if !name.is_empty() => {
             return Ok(Command::CheckPlaylist((*name).into()));
         }
-        _ if args.contains(&"--check-playlist") => return Err(ParseError::InvalidProbe),
+        _ if args.contains(&"--check-playlist") => return Err(ParseError::Probe),
         _ => {}
     }
 
@@ -52,11 +59,6 @@ pub fn parse(args: &[OsString]) -> Result<Command, ParseError> {
     let mut song = String::new();
     let mut action = String::new();
     for arg in args {
-        let key = arg.split_once('=').map_or(arg, |(key, _)| key);
-        if key.trim().eq_ignore_ascii_case("speaker") {
-            return Err(ParseError::UnsupportedSpeaker);
-        }
-
         // Keep legacy case, last-wins behaviour and repeated key removal.
         for (prefix, value) in [
             ("playlist=", &mut playlist),
@@ -165,14 +167,13 @@ mod tests {
             &["--attach-only", "action=Play"],
             &["--check-com", "--attach-only", "playlist=Name"],
         ] {
-            assert_eq!(parse_strings(args), Err(ParseError::InvalidProbe));
+            assert_eq!(parse_strings(args), Err(ParseError::Probe));
         }
         for args in [
-            &[" SpEaKeR =a"][..],
+            &["speaker=", "action=Play"][..],
             &["action=Play", "speaker"],
-            &["speaker=a,b"],
         ] {
-            assert_eq!(parse_strings(args), Err(ParseError::UnsupportedSpeaker));
+            assert_eq!(parse_strings(args), Err(ParseError::SpeakerSyntax));
         }
     }
 }

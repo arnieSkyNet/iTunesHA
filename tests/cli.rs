@@ -29,7 +29,7 @@ fn non_commands_do_not_require_itunes() {
 }
 
 #[test]
-fn deferred_or_malformed_requests_fail_before_itunes() {
+fn mixed_or_malformed_requests_fail_before_itunes() {
     for args in [
         &["speaker=example", "action=Play"][..],
         &["--check-playlist"],

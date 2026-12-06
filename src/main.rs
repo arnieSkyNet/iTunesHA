@@ -1,6 +1,11 @@
 mod command;
 #[cfg(windows)]
 mod itunes;
+mod speaker;
+#[cfg(windows)]
+mod speaker_session;
+#[cfg(windows)]
+mod speaker_ui;
 
 use std::process::ExitCode;
 
@@ -10,7 +15,12 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha \"playlist=NAME\"
        itunesha --check-playlist NAME
        itunesha --check-com [--attach-only]
-       itunesha --help | --version
+       itunesha [--json] --list-speakers | --active-speakers
+       itunesha speaker=NAME[,NAME] | --set-speakers SELECTOR...
+       itunesha --add-speaker SELECTOR... | --remove-speaker SELECTOR...
+       itunesha --set-alias KEY NAME | --remove-alias KEY | --list-aliases
+       itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
+       itunesha --show-config | --help | --version
 
 Pause toggles playback. --check-playlist looks up a name without activation.
 --check-com reads Version and PlayerState. COM activation can start iTunes.
@@ -18,17 +28,31 @@ Use --check-com --attach-only to query the running-object table without activati
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    if let [flag, id] = args.as_slice()
+        && flag == "--speaker-worker"
+    {
+        return match id
+            .to_str()
+            .ok_or("Invalid worker ID.".into())
+            .and_then(speaker_session::worker)
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("itunesha: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let command = match command::parse(&args) {
         Ok(command) => command,
         Err(error) => {
             let message = match error {
-                ParseError::UnsupportedSpeaker => {
-                    "Speaker selection is unavailable in this version."
-                }
-                ParseError::InvalidProbe => {
+                ParseError::SpeakerSyntax => "Invalid speaker command. See --help.",
+                ParseError::Probe => {
                     "Use --check-playlist NAME or --check-com [--attach-only] as a standalone command."
                 }
-                ParseError::InvalidUnicode => "Arguments must be valid Unicode.",
+                ParseError::Unicode => "Arguments must be valid Unicode.",
             };
             eprintln!("itunesha: {message}");
             return ExitCode::from(2);
@@ -45,6 +69,20 @@ fn main() -> ExitCode {
             Ok(())
         }
         Command::NoOp => Ok(()),
+        Command::Speaker(request) => {
+            let json = request.json;
+            return match speaker::run(request) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    if json {
+                        eprintln!("{}", serde_json::json!({ "error": error }));
+                    } else {
+                        eprintln!("itunesha: {error}");
+                    }
+                    ExitCode::FAILURE
+                }
+            };
+        }
         request => run(request),
     };
     match result {

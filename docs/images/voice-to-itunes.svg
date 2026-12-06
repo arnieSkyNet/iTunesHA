@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 374" width="420" height="374" role="img" aria-labelledby="title desc">
+<title id="title">Voice control for iTunes</title>
+<desc id="desc">Human voice commands. Alexa, play iTunes. Alexa, pause iTunes. Amazon Alexa. Recognises the voice command. iTunes. Play, Pause and Resume</desc>
+<rect width="420" height="374" rx="20" fill="#102031"/>
+  <rect x="14" y="16" width="392" height="96" rx="13" fill="#1b3249" stroke="#5e849e"/>
+  <path d="M210 116v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(34 39) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v4m-4 0h8"/></g>
+  <text x="84" y="45" font-family="system-ui,sans-serif" font-size="23" fill="#edf7ff" font-weight="700">Human voice commands</text>
+  <text x="84" y="67" font-family="system-ui,sans-serif" font-size="18" fill="#edf7ff">Alexa, play iTunes</text>
+  <text x="84" y="89" font-family="system-ui,sans-serif" font-size="18" fill="#edf7ff">Alexa, pause iTunes</text>
+  <rect x="14" y="138" width="392" height="96" rx="13" fill="#1b3249" stroke="#5e849e"/>
+  <path d="M210 238v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(34 161) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13a8 8 0 1 1 8 8H7l-3 2z"/><path d="M8 12h8m-6-3v6m4-8v10"/></g>
+  <text x="84" y="167" font-family="system-ui,sans-serif" font-size="23" fill="#edf7ff" font-weight="700">Amazon Alexa</text>
+  <text x="84" y="189" font-family="system-ui,sans-serif" font-size="18" fill="#edf7ff">Recognises the voice command</text>
+  <rect x="14" y="260" width="392" height="96" rx="13" fill="#1b3249" stroke="#5e849e"/>
+  <text x="210" y="288" font-family="system-ui,sans-serif" font-size="23" fill="#edf7ff" text-anchor="middle" font-weight="700">iTunes</text>
+  <g transform="translate(74 298) scale(0.9)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 13 8-13 8z" fill="currentColor"/></g>
+  <text x="85" y="342" font-family="system-ui,sans-serif" font-size="17" fill="#edf7ff" text-anchor="middle">Play</text>
+  <g transform="translate(199 298) scale(0.9)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14m8-14v14" stroke-width="4"/></g>
+  <text x="210" y="342" font-family="system-ui,sans-serif" font-size="17" fill="#edf7ff" text-anchor="middle">Pause</text>
+  <g transform="translate(324 298) scale(0.9)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 10 6-10 6z" fill="currentColor"/><path d="M4 4v16"/></g>
+  <text x="335" y="342" font-family="system-ui,sans-serif" font-size="17" fill="#edf7ff" text-anchor="middle">Resume</text>
+</svg>

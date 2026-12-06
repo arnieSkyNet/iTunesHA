@@ -11,7 +11,7 @@ The production source and machine-specific evidence are kept locally in an ignor
 | playlist=NAME | Select the named playlist, reveal it and play its first track. A nonempty name takes precedence over song and action. |
 | song=NAME | No-op when no playlist wins. A nonempty song suppresses action. The legacy runner wrote this to its log. |
 | action=Resume, absent or unknown action | Silent no-op. The CLI skips COM and the legacy log for no-op requests. |
-| speaker=SELECTION | Deferred. A speaker key is rejected with exit 2 before COM, including in a mixed request. |
+| speaker=SELECTION | Select the exact set of named outputs or configured aliases. Mixed requests are rejected with exit 2. See the [speaker reference](docs/SPEAKERS.md). |
 
 Transport keys and action values are case-sensitive. Later arguments of the same key win, including empty values. Unknown arguments are ignored, and repeated occurrences of a recognised key literal within the argument are removed. A missing playlist returns exit 1 before any reveal or playback. COM errors return exit 1 and invalid probe usage returns exit 2. The CLI writes no legacy log. Verify any log consumers and empty-playlist behaviour before migration. Inventory fixed-playlist launchers separately.
 
