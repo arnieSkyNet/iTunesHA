@@ -25,6 +25,12 @@ For speakers, cover all valid aliases, no-op requests including a disabled last 
 
 Validate existing HA Bridge and voice routine behaviour, cold boot and checkpoint restore, and shutdown callers that conditionally pause before suspension. Use a controlled test environment for power and relay tests. Record repeated monotonic timing samples for client, transport, worker startup, UI operations, reply and observable audio readiness. Agree regression thresholds after establishing a baseline.
 
+## v0.3.0 handover probes
+
+- On classic x86 iTunes, a direct paired protocol probe resumed the same paused track with Play and returned it to pause. Writing the opposite shuffle value changed the reported shuffle state and kept the same track. The probe then verified restoration of the original track, paused state, playhead and shuffle value. It sent no volume writes.
+- The paired session returned HTTP 200 for remote capabilities and play queue metadata, and HTTP 403 for DAAP database and container enumeration. Omitting the viewer header did not grant DAAP enumeration and caused the tested controller reads to return HTTP 501.
+- The opt-in Next, Previous and Shuffle commands have an automated request-sequence test. Live navigation parity, per-playlist shuffle semantics, new PIN callback and restart persistence, VM and network lifecycle, Apple Remote volume comparison, and audible switching acceptance remain open. The ARMv7 standard library was installed on the Windows development machine. The interrupted linker setup produced no ARM executable for staging.
+
 ## 0.1.1 isolation sequence
 
 1. Build the i686 release off the guest, verify PE32 x86 and record its SHA-256. Run the automated tests without opening iTunes. Keep any test binaries and results out of the production executable locations and automation paths.

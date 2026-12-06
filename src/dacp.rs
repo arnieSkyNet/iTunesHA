@@ -303,6 +303,12 @@ pub struct Client<'a> {
     session: u64,
 }
 
+struct SpeakerListing {
+    speakers: Snapshot,
+    ids: BTreeMap<String, u64>,
+    volumes: BTreeMap<String, Option<u64>>,
+}
+
 impl<'a> Client<'a> {
     fn login(credential: &'a Credential) -> Result<Self, String> {
         let mut client = Self {
@@ -401,10 +407,11 @@ impl<'a> Client<'a> {
         })
     }
 
-    fn speakers(&mut self) -> Result<(Snapshot, BTreeMap<String, u64>), String> {
+    fn speakers(&mut self) -> Result<SpeakerListing, String> {
         let body = self.control("getspeakers", "", true)?;
         let mut speakers = Snapshot::new();
         let mut ids = BTreeMap::new();
+        let mut volumes = BTreeMap::new();
         let mut unique_ids = BTreeSet::new();
         for (tag, value) in container(&body, b"casp")? {
             if tag != b"mdcl" {
@@ -425,6 +432,10 @@ impl<'a> Client<'a> {
                 Some(value) => number(value)? != 0,
                 None => false,
             };
+            volumes.insert(
+                name.to_owned(),
+                field(&record, b"cmvo")?.and_then(|value| number(value).ok()),
+            );
             speakers.insert(
                 name.to_owned(),
                 speaker::Speaker {
@@ -436,11 +447,17 @@ impl<'a> Client<'a> {
         if speakers.is_empty() {
             return Err("iTunes returned no DACP speakers.".into());
         }
-        Ok((speakers, ids))
+        Ok(SpeakerListing {
+            speakers,
+            ids,
+            volumes,
+        })
     }
 
     fn speaker_operation(&mut self, operation: DesktopOperation) -> Result<Report, String> {
-        let (mut speakers, ids) = self.speakers()?;
+        let SpeakerListing {
+            mut speakers, ids, ..
+        } = self.speakers()?;
         let mut toggles = 0;
         match operation {
             DesktopOperation::List(active_only) => {
@@ -463,7 +480,11 @@ impl<'a> Client<'a> {
                     self.control("setspeakers", &format!("&speaker-id={list}"), false)?;
                     let deadline = Instant::now() + Duration::from_secs(3);
                     loop {
-                        let (observed, current_ids) = self
+                        let SpeakerListing {
+                            speakers: observed,
+                            ids: current_ids,
+                            ..
+                        } = self
                             .speakers()
                             .map_err(|error| format!("Selection outcome is unverified. {error}"))?;
                         let active: BTreeSet<_> = speaker::active(&observed)
@@ -489,6 +510,43 @@ impl<'a> Client<'a> {
         })
     }
 
+    fn property_number(&mut self, property: &str, tag: &[u8]) -> Result<u64, String> {
+        let body = self.control("getproperty", &format!("&properties={property}"), true)?;
+        number(required(&container(&body, b"cmgt")?, tag)?)
+    }
+
+    fn volume_snapshot(&mut self) -> Result<(), String> {
+        let master = self.property_number("dmcp.volume", b"cmvo")?;
+        let listing = self.speakers()?;
+        println!(
+            "{}",
+            serde_json::json!({
+                "master_reported": master,
+                "outputs_reported": listing.volumes,
+                "active": speaker::active(&listing.speakers),
+            })
+        );
+        Ok(())
+    }
+
+    fn toggle_shuffle(&mut self) -> Result<(), String> {
+        let value = self.property_number("dacp.shufflestate", b"cash")?;
+        let target = match value {
+            0 => 1,
+            1 => 0,
+            _ => return Err("DACP reported a shuffle mode outside the two-state toggle.".into()),
+        };
+        self.control(
+            "setproperty",
+            &format!("&dacp.shufflestate={target}"),
+            false,
+        )?;
+        if self.property_number("dacp.shufflestate", b"cash").ok() != Some(target) {
+            return Err("DACP shuffle outcome is unverified. Read shuffle before retrying.".into());
+        }
+        Ok(())
+    }
+
     fn transport(&mut self, action: Transport) -> Result<(), String> {
         let endpoint = match action {
             Transport::Play => "play",
@@ -504,11 +562,9 @@ impl<'a> Client<'a> {
                     }
                 }
             }
-            _ => {
-                return Err(
-                    "This transport command requires the Windows compatibility backend.".into(),
-                );
-            }
+            Transport::Next => "nextitem",
+            Transport::Previous => "previtem",
+            Transport::ToggleShuffle => return self.toggle_shuffle(),
         };
         self.control(endpoint, "", false).map(|_| ())
     }
@@ -535,11 +591,21 @@ pub fn run_speaker(request: speaker::Request) -> Result<(), String> {
 
 pub fn run_transport(action: Transport) -> Result<(), String> {
     if !matches!(action, Transport::Play | Transport::TogglePlayback) {
-        return Err("This transport command requires the Windows compatibility backend.".into());
+        return Err("Use the Windows compatibility backend or the explicit --dacp-transport qualification command.".into());
     }
+    run_candidate_transport(action)
+}
+
+pub fn run_candidate_transport(action: Transport) -> Result<(), String> {
     let directory = profile()?;
     let _lock = lock(&directory)?;
     with_client(&directory, |client| client.transport(action))
+}
+
+pub fn run_volume_snapshot() -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    with_client(&directory, |client| client.volume_snapshot())
 }
 
 #[cfg(test)]
@@ -608,6 +674,35 @@ mod tests {
     }
 
     const LOGIN: &[u8] = b"mlog\0\0\0\x0cmlid\0\0\0\x04\0\0\0\x01";
+
+    #[test]
+    fn candidate_navigation_and_shuffle_use_expected_requests() {
+        const OFF: &[u8] = b"cmgt\0\0\0\x09cash\0\0\0\x01\0";
+        const ON: &[u8] = b"cmgt\0\0\0\x09cash\0\0\0\x01\x01";
+        let requests = fake_itunes(
+            vec![
+                (200, LOGIN),
+                (204, b""),
+                (204, b""),
+                (200, OFF),
+                (204, b""),
+                (200, ON),
+                (204, b""),
+            ],
+            |credential| {
+                let mut client = Client::login(credential).unwrap();
+                client.transport(Transport::Next).unwrap();
+                client.transport(Transport::Previous).unwrap();
+                client.transport(Transport::ToggleShuffle).unwrap();
+                client.close();
+            },
+        );
+        assert!(requests[1].starts_with("GET /ctrl-int/1/nextitem?"));
+        assert!(requests[2].starts_with("GET /ctrl-int/1/previtem?"));
+        assert!(requests[3].contains("&properties=dacp.shufflestate "));
+        assert!(requests[4].contains("&dacp.shufflestate=1 "));
+        assert!(requests[5].contains("&properties=dacp.shufflestate "));
+    }
 
     #[test]
     fn read_renews_session_once_and_uncertain_write_is_not_replayed() {

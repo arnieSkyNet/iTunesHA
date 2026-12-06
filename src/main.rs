@@ -26,6 +26,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --set-alias KEY NAME | --remove-alias KEY | --list-aliases
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
        itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
+       itunesha --dacp-volumes | --dacp-transport Next|Previous|Shuffle
        itunesha --show-config | --help | --version
        itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
@@ -105,6 +106,30 @@ fn main() -> ExitCode {
             return finish(dacp::Credential::import(std::path::Path::new(path)));
         }
         eprintln!("itunesha: Use --import-dacp FILE as a standalone command.");
+        return ExitCode::from(2);
+    }
+    if args
+        .iter()
+        .any(|arg| arg == "--dacp-volumes" || arg == "--dacp-transport")
+    {
+        match args.as_slice() {
+            [flag] if flag == "--dacp-volumes" => return finish(dacp::run_volume_snapshot()),
+            [flag, action] if flag == "--dacp-transport" => {
+                let action = match action.to_str() {
+                    Some("Next") => Some(command::Transport::Next),
+                    Some("Previous") => Some(command::Transport::Previous),
+                    Some("Shuffle") => Some(command::Transport::ToggleShuffle),
+                    _ => None,
+                };
+                if let Some(action) = action {
+                    return finish(dacp::run_candidate_transport(action));
+                }
+            }
+            _ => {}
+        }
+        eprintln!(
+            "itunesha: Use --dacp-volumes or --dacp-transport Next|Previous|Shuffle standalone."
+        );
         return ExitCode::from(2);
     }
     let command = match command::parse(&args) {

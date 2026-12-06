@@ -37,7 +37,16 @@ Only one invocation per DACP profile executes at a time. Other client computers 
 
 The direct route supports Play, Pause toggle, speaker discovery, exact and multiple output selection, add and remove, aliases and groups. Legacy literal `action=Resume` is a silent no-op. Use `action=Play` to resume.
 
-DACP navigation equivalents need to match COM track boundaries and paused behaviour. Shuffle needs to demonstrate that it changes the current playlist setting. DAAP container enumeration and DACP cueing are candidates for playlist lookup and starting playback. An equivalent to revealing the named ordinary or Smart Playlist in desktop iTunes remains unverified. Master and per-output volume were observed in diagnostic reads. Switching outputs also changed reported volume values during live qualification. Record master and individual levels independently, including inactive outputs. Exact volume restoration and the scope of volume writes remain unqualified.
+Use the explicit qualification commands with a paired test profile:
+
+    itunesha --dacp-transport Next
+    itunesha --dacp-transport Previous
+    itunesha --dacp-transport Shuffle
+    itunesha --dacp-volumes
+
+The navigation commands send one request. Live qualification still needs to compare their track boundaries and paused behaviour with COM. The shuffle command reads the reported two-state property, writes the opposite value once and checks the result. A direct protocol probe verified a reversible shuffle change on the classic host. Whether it changes the current playlist setting in the same way as COM remains open. The classic host accepted a play queue request and declined DAAP database and container enumeration with HTTP 403. Ordinary and Smart Playlist lookup, playback and reveal remain open.
+
+The read-only volume command reports the master value, reported per-output values and active speaker names. Its two requests are separate observations. Save the output privately because it can contain speaker names. To compare with Apple Remote, capture the starting snapshot, repeat the same output selection through Apple Remote without touching its volume controls, then capture another snapshot. Record the starting and ending output sets and both master and individual levels, including inactive outputs. Switching changed reported volume values in the existing direct-client tests. Apple Remote parity and exact volume restoration remain unverified.
 
 For Next, Previous, Shuffle and playlist commands, use `ITUNESHA_BACKEND=legacy` on the Windows iTunes computer. In PowerShell set `$env:ITUNESHA_BACKEND = 'legacy'` before invoking the CLI. Windows uses its legacy backend by default until that user pairs a DACP profile. Linux and macOS use DACP. The DACP profile has its own aliases and groups.
 
