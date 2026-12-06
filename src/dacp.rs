@@ -315,6 +315,29 @@ struct SpeakerListing {
     volumes: BTreeMap<String, Option<u64>>,
 }
 
+#[derive(Serialize)]
+struct Playlist {
+    name: String,
+    smart: bool,
+    database_id: u64,
+    container_id: u64,
+    database_persistent_id: Option<String>,
+    container_persistent_id: Option<String>,
+}
+
+fn persistent_id(row: &Fields<'_>) -> Result<Option<String>, String> {
+    Ok(field(row, b"mper")?
+        .map(number)
+        .transpose()?
+        .map(|id| format!("0x{id:016X}")))
+}
+
+#[derive(Serialize)]
+struct PlaylistItem {
+    track_id: u64,
+    container_item_id: u64,
+}
+
 impl<'a> Client<'a> {
     fn login(credential: &'a Credential) -> Result<Self, String> {
         let mut client = Self {
@@ -326,7 +349,11 @@ impl<'a> Client<'a> {
     }
 
     fn renew(&mut self) -> Result<(), String> {
-        let query = format!("pairing-guid=0x{}&hasFP=1", self.credential.pairing_guid);
+        self.login_session("&hasFP=1")
+    }
+
+    fn login_session(&mut self, options: &str) -> Result<(), String> {
+        let query = format!("pairing-guid=0x{}{options}", self.credential.pairing_guid);
         let (status, body) = self.http("/login", &query, "login")?;
         if status != 200 {
             return Err(format!("DACP paired login returned HTTP {status}."));
@@ -337,6 +364,86 @@ impl<'a> Client<'a> {
         }
         self.session = session;
         Ok(())
+    }
+
+    fn library_read(&self, path: &str, options: &str) -> Result<Vec<u8>, String> {
+        let query = format!("session-id={}{options}", self.session);
+        let (status, body) = self.http(path, &query, "library read")?;
+        if status != 200 {
+            return Err(format!("DACP library read returned HTTP {status}."));
+        }
+        Ok(body)
+    }
+
+    fn playlists(&self) -> Result<Vec<Playlist>, String> {
+        let databases = self.library_read("/databases", "")?;
+        let databases = container(&databases, b"avdb")?;
+        let mut playlists = Vec::new();
+        for (tag, row) in fields(required(&databases, b"mlcl")?)? {
+            if tag != b"mlit" {
+                continue;
+            }
+            let database = fields(row)?;
+            let database_id = number(required(&database, b"miid")?)?;
+            let database_persistent_id = persistent_id(&database)?;
+            let path = format!("/databases/{database_id}/containers");
+            let response = self.library_read(
+                &path,
+                "&type=music&meta=dmap.itemid,dmap.itemname,dmap.persistentid,com.apple.itunes.smart-playlist",
+            )?;
+            let listing = container(&response, b"aply")?;
+            for (tag, row) in fields(required(&listing, b"mlcl")?)? {
+                if tag != b"mlit" {
+                    continue;
+                }
+                let row = fields(row)?;
+                let name = std::str::from_utf8(required(&row, b"minm")?)
+                    .map_err(|_| "Invalid DACP playlist name.")?
+                    .to_owned();
+                let smart = field(&row, b"aeSP")?
+                    .map(number)
+                    .transpose()?
+                    .is_some_and(|value| value != 0);
+                playlists.push(Playlist {
+                    name,
+                    smart,
+                    database_id,
+                    container_id: number(required(&row, b"miid")?)?,
+                    database_persistent_id: database_persistent_id.clone(),
+                    container_persistent_id: persistent_id(&row)?,
+                });
+            }
+        }
+        Ok(playlists)
+    }
+
+    fn first_playlist_item(&self, name: &str) -> Result<Option<PlaylistItem>, String> {
+        let playlists = self.playlists()?;
+        let mut matches = playlists.iter().filter(|playlist| playlist.name == name);
+        let playlist = matches.next().ok_or("No matching DACP playlist.")?;
+        if matches.next().is_some() {
+            return Err("The DACP playlist name is ambiguous.".into());
+        }
+        let path = format!(
+            "/databases/{}/containers/{}/items",
+            playlist.database_id, playlist.container_id
+        );
+        let response = self.library_read(
+            &path,
+            "&type=music&index=0-0&meta=dmap.itemid,dmap.containeritemid",
+        )?;
+        let listing = container(&response, b"apso")?;
+        fields(required(&listing, b"mlcl")?)?
+            .into_iter()
+            .find(|(tag, _)| *tag == b"mlit")
+            .map(|(_, item)| {
+                let item = fields(item)?;
+                Ok(PlaylistItem {
+                    track_id: number(required(&item, b"miid")?)?,
+                    container_item_id: number(required(&item, b"mcti")?)?,
+                })
+            })
+            .transpose()
     }
 
     fn http(&self, path: &str, query: &str, label: &'static str) -> Result<(u16, Vec<u8>), String> {
@@ -645,6 +752,28 @@ pub fn run_playback_snapshot() -> Result<(), String> {
     with_client(&directory, |client| client.playback_snapshot())
 }
 
+pub fn run_playlist_listing(name: Option<&str>) -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    let credential = Credential::load(&directory)?;
+    let mut client = Client {
+        credential: &credential,
+        session: 0,
+    };
+    client.login_session("")?;
+    let result = match name {
+        Some(name) => client.first_playlist_item(name).and_then(|item| {
+            serde_json::to_string(&item).map_err(|_| "Cannot serialise DACP playlist item.".into())
+        }),
+        None => client.playlists().and_then(|list| {
+            serde_json::to_string(&list).map_err(|_| "Cannot serialise DACP playlists.".into())
+        }),
+    };
+    client.close();
+    println!("{}", result?);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,6 +840,39 @@ mod tests {
     }
 
     const LOGIN: &[u8] = b"mlog\0\0\0\x0cmlid\0\0\0\x04\0\0\0\x01";
+
+    #[test]
+    fn library_reads_use_guid_only_session_and_distinct_item_ids() {
+        const DATABASES: &[u8] =
+            b"avdb\0\0\0\x1cmlcl\0\0\0\x14mlit\0\0\0\x0cmiid\0\0\0\x04\0\0\0\x03";
+        const PLAYLISTS: &[u8] = b"aply\0\0\0\x30mlcl\0\0\0\x28mlit\0\0\0\x20miid\0\0\0\x04\0\0\0\x08minm\0\0\0\x03MixaeSP\0\0\0\x01\x01";
+        const ITEM: &[u8] = b"apso\0\0\0\x28mlcl\0\0\0\x20mlit\0\0\0\x18miid\0\0\0\x04\0\0\0\x0bmcti\0\0\0\x04\0\0\0\x0d";
+        let requests = fake_itunes(
+            vec![
+                (200, LOGIN),
+                (200, DATABASES),
+                (200, PLAYLISTS),
+                (200, ITEM),
+                (204, b""),
+            ],
+            |credential| {
+                let mut client = Client {
+                    credential,
+                    session: 0,
+                };
+                client.login_session("").unwrap();
+                let item = client.first_playlist_item("Mix").unwrap().unwrap();
+                assert_eq!(item.track_id, 11);
+                assert_eq!(item.container_item_id, 13);
+                client.close();
+            },
+        );
+        assert!(requests[0].starts_with("GET /login?pairing-guid="));
+        assert!(!requests[0].contains("hasFP"));
+        assert!(requests[1].starts_with("GET /databases?session-id=1 "));
+        assert!(requests[2].starts_with("GET /databases/3/containers?session-id=1&"));
+        assert!(requests[3].starts_with("GET /databases/3/containers/8/items?session-id=1&"));
+    }
 
     #[test]
     fn candidate_navigation_and_shuffle_use_expected_requests() {

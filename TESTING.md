@@ -13,9 +13,9 @@ The fresh Linux pairing survived repeated client process exits and authenticated
 | Case | Native Linux observation |
 | --- | --- |
 | Play and Pause | Play resumed the original track. The reported playhead advanced after startup. Pause toggled in both directions. |
-| Next and Previous | Each moved one track in the tested queue and preserved playing state when starting from playback. From paused, the commands reported player state 2, whereas the Windows compatibility tests preserved paused state. Keep the explicit DACP qualification route while paused parity is open. |
+| Next and Previous | Each moved one track in the tested queue and preserved playing state when starting from playback. From paused, the commands reported player state 2, whereas the Windows compatibility tests preserved paused state. The state persisted at a delayed read-back. Keep the explicit DACP qualification route while paused parity is open. |
 | Shuffle | The reported property toggled and was restored on the original track. Behaviour across other ordinary and Smart Playlist contexts remains open. |
-| Ordinary and Smart Playlists | Paired DAAP database and current-database container listing each returned HTTP 403. Current-queue metadata returned HTTP 200. Native named playlist commands returned exit 1. Both playlist types remain available on the Windows COM route. |
+| Ordinary and Smart Playlists | A GUID-only session enabled DAAP database, playlist and item reads. The native CLI listed 32 rows without a Smart Playlist marker and nine with it, and resolved a first item for each playlist type. Live playlist playback remains to be qualified. |
 | Speakers | Exclusive and multiple selection, add and remove, alias and group no-ops, concurrent repeated selections, unknown names and final-output rejection passed. One exclusive switch preserved the reported playing track and playback state. |
 | Recovery | A loopback server held a synthetic pairing, then dropped a Next reply, refused a new connection and restarted. The CLI reported the uncertain outcome, sent Next once, and recovered on a subsequent read. Live iTunes server restart remains open. |
 
@@ -28,11 +28,11 @@ The transport tests restored the original playback identity, paused playhead and
 | Exclusive switch while playing | 327.00 ms | 267.55 ms | 310.04 ms |
 | Restore original output after pause | 97.21 ms | 33.23 ms | 83.55 ms |
 
-The table contains individual native Linux samples. Audible activation still requires a listener. The owner-reported complete CLI measurement was 208,293 ms, the audible baseline was 68 seconds and the audible target is 13 seconds.
+The table contains individual native Linux samples. Audible activation still requires a listener. The owner-reported complete CLI measurement was 208 to 293 milliseconds, the audible baseline was 6 to 8 seconds and the audible target is 1 to 3 seconds.
 
 ## v0.3.0 direct DACP qualification
 
-An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 68 seconds and the target is 13 seconds. Supervised listening is pending.
+An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 6 to 8 seconds and the target is 1 to 3 seconds. Supervised listening is pending.
 
 The Windows x64 Rust client imported the existing independent pairing, authenticated to classic x86 iTunes and discovered four speakers. A repeated selection returned zero changes and omitted the write. A paused-state switching run yielded the following single samples:
 
@@ -136,9 +136,9 @@ In the measured Store desktop speaker run, discovery took 1.55 s, single-output 
 
 ## 0.2.1 acceptance and performance
 
-On 6 December 2026 the owner manually verified v0.2.0 switching between each individual output and both outputs over SSH to classic x86 iTunes. Music remained audible throughout. The Rust CLI returned in 15.318 s for an exclusive switch and 8.369 s for a two-output request. The owner noted an audible switch approximately 68 seconds after invocation and observed one foreground restoration warning.
+On 6 December 2026 the owner manually verified v0.2.0 switching between each individual output and both outputs over SSH to classic x86 iTunes. Music remained audible throughout. The Rust CLI returned in 15.318 s for an exclusive switch and 8.369 s for a two-output request. The owner noted an audible switch approximately 6 to 8 seconds after invocation and observed one foreground restoration warning.
 
-The original VBScript took 27.083 s from both outputs to the second output, 20.833 s from the second output to the first, and 20.394 s from the first output to both. These owner measurements are individual observations. CLI completion, UI Automation selection confirmation and audible routing are separate observations. The 13-second target applies to audible switching and requires listening or an external audio measurement.
+The original VBScript took 27.083 s from both outputs to the second output, 20.833 s from the second output to the first, and 20.394 s from the first output to both. These owner measurements are individual observations. CLI completion, UI Automation selection confirmation and audible routing are separate observations. The target of 1 to 3 seconds applies to audible switching and requires listening or an external audio measurement.
 
 ### Classic guest timings
 
@@ -173,7 +173,7 @@ For the v0.2.1 discovery, exclusive, both-output and no-op cases, the observed s
 | Worker result publishing and parent receipt, estimated | 25–141 ms |
 | Delete task and remove job files | 4–9 ms combined |
 
-The measured work is mainly UI Automation initialisation and panel reads. Task registration and deletion are comparatively small. The two-output and no-op samples were faster than the instrumented baseline. Exclusive switch and discovery times varied across samples. A resident process would add lifecycle and security work, and these traces do not establish an audible benefit from that design. The one-shot architecture remains in use. No foreground warning occurred in the final three-cycle guest run. Playback-state checks cannot establish the 13 s audible target.
+The measured work is mainly UI Automation initialisation and panel reads. Task registration and deletion are comparatively small. The two-output and no-op samples were faster than the instrumented baseline. Exclusive switch and discovery times varied across samples. A resident process would add lifecycle and security work, and these traces do not establish an audible benefit from that design. The one-shot architecture remains in use. No foreground warning occurred in the final three-cycle guest run. Playback-state checks cannot establish the audible target of 1 to 3 seconds.
 
 ### Store desktop and regression coverage
 
@@ -183,7 +183,7 @@ Both native Windows targets passed formatting, Clippy with warnings denied, 16 a
 
 ## 0.2.2 experimental agent qualification
 
-The owner manually accepted v0.2.1 on the classic guest. Exclusive switch commands took 8.850–14.139 seconds, with no foreground restoration warnings. The owner heard no significant change in audible switching speed compared with v0.2.0. The original audible observation was approximately **68 seconds**. The target is **13 seconds to audible switching**.
+The owner manually accepted v0.2.1 on the classic guest. Exclusive switch commands took 8.850–14.139 seconds, with no foreground restoration warnings. The owner heard no significant change in audible switching speed compared with v0.2.0. The original audible observation was approximately **6 to 8 seconds**. The target is **1 to 3 seconds to audible switching**.
 
 The experiment compares the same executable with `ITUNESHA_ONE_SHOT=1` and with the interactive agent running. Speaker state is read back after each operation. Windows child-process wall time excludes the SSH network round trip. Audible output requires a separate observation.
 

@@ -48,11 +48,56 @@ Use the explicit qualification commands with a paired test profile:
     itunesha --dacp-transport Shuffle
     itunesha --dacp-volumes
 
-The navigation commands send one request. On the classic Windows x86 iTunes host, both preserved playing state from playback. From paused, both navigated and reported player state 2 instead of preserving the paused state as COM did. Track boundaries still need qualification. The shuffle command reads the reported two-state property, writes the opposite value once and checks the result. The native Linux client verified a reversible shuffle change on the classic host. Whether it changes the current playlist setting in the same way as COM remains open. The classic host accepted a play queue request and declined DAAP database and container enumeration with HTTP 403. Direct ordinary and Smart Playlist lookup, playback and reveal remain open. To collect separate request timing for these transport probes, set `ITUNESHA_TIMING=1`.
+The navigation commands send one request. On the classic Windows x86 iTunes host, both preserved playing state from playback. From paused, both navigated and reported player state 2 instead of preserving the paused state as COM did. Track boundaries still need qualification. The shuffle command reads the reported two-state property, writes the opposite value once and checks the result. The native Linux client verified a reversible shuffle change on the classic host. Whether it changes the current playlist setting in the same way as COM remains open. The classic host accepted play queue reads in both session modes. Direct playlist browsing uses the separate library session described below. To collect separate request timing for these transport probes, set `ITUNESHA_TIMING=1`.
 
 The read-only volume command reports the master value, reported per-output values and active speaker names. Its two requests are separate observations. Save the output privately because it can contain speaker names. To compare with Apple Remote, capture the starting snapshot, repeat the same output selection through Apple Remote without touching its volume controls, then capture another snapshot. Record the starting and ending output sets and both master and individual levels, including inactive outputs. Switching changed reported volume values in the existing direct-client tests. In a later native Linux playing test, restoring the original output left a different master level and one different per-output value. Apple Remote parity and exact restoration for that case remain unverified.
 
-For Next, Previous, Shuffle and playlist commands, use `ITUNESHA_BACKEND=legacy` on the Windows iTunes computer. In PowerShell set `$env:ITUNESHA_BACKEND = 'legacy'` before invoking the CLI. Windows uses its legacy backend by default until that user pairs a DACP profile. Linux and macOS use DACP. The DACP profile has its own aliases and groups.
+For Windows-compatible Next, Previous, Shuffle and playlist playback, use `ITUNESHA_BACKEND=legacy` on the Windows iTunes computer. In PowerShell set `$env:ITUNESHA_BACKEND = 'legacy'` before invoking the CLI. Windows uses its legacy backend by default until that user pairs a DACP profile. Linux and macOS use DACP. The DACP profile has its own aliases and groups.
+
+## Playlist browsing and playback research
+
+    itunesha --dacp-playlists
+    itunesha --dacp-playlist-first-item "Evening Mix"
+
+These commands are read-only. Their JSON includes private library names or identifiers. The first-item command matches an exact name, rejects ambiguity, and returns null for an empty list.
+
+The classic Windows x86 host accepted `/login?pairing-guid=0x…` with the existing `Viewer-Only-Client: 1` and `Client-DAAP-Version: 3.0` headers. Adding `hasFP=1` still allowed controller reads but caused `/update`, `/databases` and container enumeration to return HTTP 403. The header set published from an iPhone capture reproduced that distinction. It used `Remote/1021`, `Client-DAAP-Version: 3.13`, `Client-ATV-Sharing-Version: 1.2`, `Client-iTunes-Sharing-Version: 3.15`, `Viewer-Only-Client: 1` and gzip. Changing version or sharing headers did not resolve the 403 with `hasFP=1`. The two session modes use the same legitimate PIN pairing and separate session IDs returned in `mlid`. The established command route keeps its existing login. The library commands open a GUID-only session and log out after the read. [pyatv iPhone Remote capture notes](https://github.com/postlund/pyatv/blob/master/docs/documentation/protocols.md) · [Historical Remote login sequence](https://theapplewiki.com/wiki/Remote.app)
+
+Read `/databases` for the numeric database `miid`, `/databases/{database}/containers` for playlist `miid` and `aeSP`, and `/databases/{database}/containers/{playlist}/items` for track `miid` and playlist membership `mcti`. Use the same session for these reads. The first-item selector requests `index=0-0`. DAAP listing identifiers and `dmap.persistentid` serve different purposes. iTunes returned persistent IDs for the listed database and both playlist types. The CLI represents them as hexadecimal strings to preserve all 64 bits. The reference `/ctrl-int/1/playspec` request uses persistent IDs for `database-spec` and `container-spec`, and a container item ID for `container-item-spec`. The live browse evidence establishes the catalogue routes. Playback and reveal remain open. The original paused queue supplied no restorable playlist container ID, so the browse qualification did not replace that queue. [DAAP response fields](https://github.com/bjoernricks/daap-protocol) · [OwnTone playspec reference](https://github.com/owntone/owntone-server/blob/master/src/httpd_dacp.c)
+
+## Supervised iPhone Remote comparison
+
+Use the existing paired profile and a track long enough for each sample. Record the original playlist or queue, track, playhead, shuffle, selected outputs and volume settings in iTunes. In the shell, set `cli` to the native executable. Replace the speaker names with the exact names returned by the first command.
+
+```sh
+cli=./target/release/itunesha
+umask 077
+run=$(mktemp -d)
+"$cli" --json --list-speakers >"$run/speakers.json"
+"$cli" --dacp-status >"$run/playback-before.json"
+"$cli" --dacp-volumes >"$run/dacp-before.json"
+ITUNESHA_TIMING=1 /usr/bin/time -f 'cli_wall_seconds=%e' \
+  "$cli" --json --set-speakers 'literal:Study Speaker' \
+  >"$run/dacp-selection.json" 2>"$run/dacp-timing.log"
+"$cli" --dacp-volumes >"$run/dacp-after.json"
+```
+
+Have a listener at the destination record time to audible playback from command invocation. Use the `setspeakers` and `selection_through_readback` trace spans for HTTP and observed selection separately. Restore the starting output set and verify the master and individual levels in iTunes before comparing the phone. Repeat from the same playing state and playhead where feasible.
+
+```sh
+"$cli" --dacp-volumes >"$run/phone-before.json"
+# Switch to the same destination in iPhone Remote without touching its volume sliders.
+"$cli" --json --active-speakers >"$run/phone-selection.json"
+"$cli" --dacp-volumes >"$run/phone-after.json"
+```
+
+Time audible activation from the phone tap with the same observer. Capture immediate and delayed volume readings for each client, including inactive outputs. Repeat in both directions and record a no-op control. Restore the original player and speaker state in iTunes using the recorded settings. The baseline is **6 to 8 seconds** and the target is **1 to 3 seconds** for audible activation.
+
+## Supervised playlist and restart qualification
+
+Use a disposable playback queue or a playlist and track that the operator can restore. Select an existing ordinary playlist in iPhone Remote, then an existing Smart Playlist. Confirm each selected item belongs to the intended list in iTunes. To check shuffle scope, record both playlists' initial shuffle states. Toggle it in the first playlist with `--dacp-transport Shuffle`, inspect the second, return to the first and inspect it again. Repeat in the other direction and restore both original settings. A single queue cannot establish per-playlist semantics.
+
+During a maintenance window, save `--dacp-status`, `--dacp-volumes` and `--json --active-speakers`, then have the operator quit iTunes normally. While it is closed, run only `--dacp-status` and verify that it fails. Reopen iTunes normally, then repeat the same reads and `--dacp-playlists`. Confirm authentication succeeds with the retained profile and restore the recorded state in iTunes if needed.
 
 ## Legacy versions
 

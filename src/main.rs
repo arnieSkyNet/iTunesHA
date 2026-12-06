@@ -27,6 +27,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
        itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
        itunesha --dacp-status | --dacp-volumes | --dacp-transport Next|Previous|Shuffle
+       itunesha --dacp-playlists | --dacp-playlist-first-item NAME
        itunesha --show-config | --help | --version
        itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
@@ -108,12 +109,23 @@ fn main() -> ExitCode {
         eprintln!("itunesha: Use --import-dacp FILE as a standalone command.");
         return ExitCode::from(2);
     }
-    if args
-        .iter()
-        .any(|arg| arg == "--dacp-status" || arg == "--dacp-volumes" || arg == "--dacp-transport")
-    {
+    if args.iter().any(|arg| {
+        arg == "--dacp-status"
+            || arg == "--dacp-volumes"
+            || arg == "--dacp-transport"
+            || arg == "--dacp-playlists"
+            || arg == "--dacp-playlist-first-item"
+    }) {
         match args.as_slice() {
             [flag] if flag == "--dacp-status" => return finish(dacp::run_playback_snapshot()),
+            [flag] if flag == "--dacp-playlists" => {
+                return finish(dacp::run_playlist_listing(None));
+            }
+            [flag, name] if flag == "--dacp-playlist-first-item" => {
+                if let Some(name) = name.to_str().filter(|name| !name.is_empty()) {
+                    return finish(dacp::run_playlist_listing(Some(name)));
+                }
+            }
             [flag] if flag == "--dacp-volumes" => return finish(dacp::run_volume_snapshot()),
             [flag, action] if flag == "--dacp-transport" => {
                 let action = match action.to_str() {
@@ -133,9 +145,7 @@ fn main() -> ExitCode {
             }
             _ => {}
         }
-        eprintln!(
-            "itunesha: Use --dacp-status, --dacp-volumes or --dacp-transport Next|Previous|Shuffle standalone."
-        );
+        eprintln!("itunesha: Use DACP qualification commands standalone. See --help.");
         return ExitCode::from(2);
     }
     let command = match command::parse(&args) {
