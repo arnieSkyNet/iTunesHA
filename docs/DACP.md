@@ -59,11 +59,27 @@ For Windows-compatible Next, Previous, Shuffle and playlist playback, use `ITUNE
     itunesha --dacp-playlists
     itunesha --dacp-playlist-first-item "Evening Mix"
 
-These commands are read-only. Their JSON includes private library names or identifiers. The first-item command matches an exact name, rejects ambiguity, and returns null for an empty list.
+These commands are read-only. Their JSON includes private library names or identifiers. The catalogue also reports the server's item count (`mimc`), base-library marker (`abpl`) and special-playlist code (`aePS`) when available. The first-item command matches an exact name, rejects ambiguity, and returns null for an empty list.
 
 The classic Windows x86 host accepted `/login?pairing-guid=0x…` with the existing `Viewer-Only-Client: 1` and `Client-DAAP-Version: 3.0` headers. Adding `hasFP=1` still allowed controller reads but caused `/update`, `/databases` and container enumeration to return HTTP 403. The header set published from an iPhone capture reproduced that distinction. It used `Remote/1021`, `Client-DAAP-Version: 3.13`, `Client-ATV-Sharing-Version: 1.2`, `Client-iTunes-Sharing-Version: 3.15`, `Viewer-Only-Client: 1` and gzip. Changing version or sharing headers did not resolve the 403 with `hasFP=1`. The two session modes use the same legitimate PIN pairing and separate session IDs returned in `mlid`. The established command route keeps its existing login. The library commands open a GUID-only session and log out after the read. [pyatv iPhone Remote capture notes](https://github.com/postlund/pyatv/blob/master/docs/documentation/protocols.md) · [Historical Remote login sequence](https://theapplewiki.com/wiki/Remote.app)
 
 Read `/databases` for the numeric database `miid`, `/databases/{database}/containers` for playlist `miid` and `aeSP`, and `/databases/{database}/containers/{playlist}/items` for track `miid` and playlist membership `mcti`. Use the same session for these reads. The first-item selector requests `index=0-0`. DAAP listing identifiers and `dmap.persistentid` serve different purposes. iTunes returned persistent IDs for the listed database and both playlist types. The CLI represents them as hexadecimal strings to preserve all 64 bits. The reference `/ctrl-int/1/playspec` request uses persistent IDs for `database-spec` and `container-spec`, and a container item ID for `container-item-spec`. The live browse evidence establishes the catalogue routes. Playback and reveal remain open. The original paused queue supplied no restorable playlist container ID, so the browse qualification did not replace that queue. [DAAP response fields](https://github.com/bjoernricks/daap-protocol) · [OwnTone playspec reference](https://github.com/owntone/owntone-server/blob/master/src/httpd_dacp.c)
+
+## Additional library routes
+
+Apple Remote displayed playlist counts and both playlist types, plus artists, albums, artwork, alphabetical navigation and other media views. A paired catalogue can include base-library and special containers as well as user playlists. The tested host returned 41 rows, while the phone displayed 33. The metadata distinguishes these row types. The phone's exact visibility rules remain to be measured.
+
+| Capability | Read-only observation with the independently paired client |
+| --- | --- |
+| Playlist counts and items | `/databases/{database}/containers` returned `mimc`. In ordinary and Smart Playlist samples, that count matched `mtco` from the item endpoint. Item rows included artist, album and artwork-count fields when requested. |
+| Artists, albums, genres and composers | `/databases/{database}/browse/{category}` returned lists. `/databases/{database}/groups` accepted `group-type=artists` and `group-type=albums`. Those group reads and the sorted artist browse returned `mshl` with `include-sort-headers=1`. |
+| Artwork | `/databases/{database}/items/{item}/extra_data/artwork` returned images for the sampled tracks with `mw=64&mh=64`. A group-artwork specimen returned 404 and a paused now-playing artwork read returned 204. |
+| Search and media kinds | A bounded `/databases/{database}/items` request accepted `query`, including synthetic name and extended-media-kind filters. This establishes the route. Exact Apple Remote filters and media coverage remain open. |
+| Other screens | Playlist editing, internet radio, audiobooks, films, music videos, podcasts, TV programmes and shared libraries were observed in the phone interface. Their request mapping and any write semantics are outside the current implementation. |
+
+The independent probe verified route behaviour on this host. See the open-source grouping, artwork and sorting references for the request shapes. [OwnTone DAAP handlers](https://github.com/owntone/owntone-server/blob/master/src/httpd_daap.c) · [Ruby DACP client](https://www.rubydoc.info/gems/dacpclient/DACPClient/Client)
+
+For an exact phone comparison, supervise a brief request-only capture on the iTunes host. Filter to the paired phone and iTunes port. Exclude login, logout and pairing, use a sanitiser before persisting output, and keep only route templates, parameter names and allowlisted protocol header values. On separate passes, open an ordinary playlist, a Smart Playlist, a track in a restorable queue, and the artist and album lists. Keep packet data, captures and library names outside Git. Reproduce the observed playback request only with the existing independent client pairing and verify the selected track and queue before attempting further writes.
 
 ## Supervised iPhone Remote comparison
 

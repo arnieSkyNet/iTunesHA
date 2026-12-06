@@ -319,17 +319,21 @@ struct SpeakerListing {
 struct Playlist {
     name: String,
     smart: bool,
+    item_count: Option<u64>,
+    base_playlist: bool,
+    special_playlist: Option<u64>,
     database_id: u64,
     container_id: u64,
     database_persistent_id: Option<String>,
     container_persistent_id: Option<String>,
 }
 
+fn optional_number(row: &Fields<'_>, tag: &[u8]) -> Result<Option<u64>, String> {
+    field(row, tag)?.map(number).transpose()
+}
+
 fn persistent_id(row: &Fields<'_>) -> Result<Option<String>, String> {
-    Ok(field(row, b"mper")?
-        .map(number)
-        .transpose()?
-        .map(|id| format!("0x{id:016X}")))
+    Ok(optional_number(row, b"mper")?.map(|id| format!("0x{id:016X}")))
 }
 
 #[derive(Serialize)]
@@ -389,7 +393,10 @@ impl<'a> Client<'a> {
             let path = format!("/databases/{database_id}/containers");
             let response = self.library_read(
                 &path,
-                "&type=music&meta=dmap.itemid,dmap.itemname,dmap.persistentid,com.apple.itunes.smart-playlist",
+                concat!(
+                    "&type=music&meta=dmap.itemid,dmap.itemname,dmap.persistentid,dmap.itemcount,",
+                    "daap.baseplaylist,com.apple.itunes.smart-playlist,com.apple.itunes.special-playlist",
+                ),
             )?;
             let listing = container(&response, b"aply")?;
             for (tag, row) in fields(required(&listing, b"mlcl")?)? {
@@ -400,13 +407,12 @@ impl<'a> Client<'a> {
                 let name = std::str::from_utf8(required(&row, b"minm")?)
                     .map_err(|_| "Invalid DACP playlist name.")?
                     .to_owned();
-                let smart = field(&row, b"aeSP")?
-                    .map(number)
-                    .transpose()?
-                    .is_some_and(|value| value != 0);
                 playlists.push(Playlist {
                     name,
-                    smart,
+                    smart: optional_number(&row, b"aeSP")?.unwrap_or(0) != 0,
+                    item_count: optional_number(&row, b"mimc")?,
+                    base_playlist: optional_number(&row, b"abpl")?.unwrap_or(0) != 0,
+                    special_playlist: optional_number(&row, b"aePS")?.filter(|id| *id != 0),
                     database_id,
                     container_id: number(required(&row, b"miid")?)?,
                     database_persistent_id: database_persistent_id.clone(),
@@ -845,11 +851,13 @@ mod tests {
     fn library_reads_use_guid_only_session_and_distinct_item_ids() {
         const DATABASES: &[u8] =
             b"avdb\0\0\0\x1cmlcl\0\0\0\x14mlit\0\0\0\x0cmiid\0\0\0\x04\0\0\0\x03";
-        const PLAYLISTS: &[u8] = b"aply\0\0\0\x30mlcl\0\0\0\x28mlit\0\0\0\x20miid\0\0\0\x04\0\0\0\x08minm\0\0\0\x03MixaeSP\0\0\0\x01\x01";
+        const PLAYLISTS: &[u8] = b"aply\0\0\0Nmlcl\0\0\0Fmlit\0\0\0>miid\0\0\0\x04\0\0\0\x08minm\0\0\0\x03MixaeSP\0\0\0\x01\x01mimc\0\0\0\x04\0\0\0\x09abpl\0\0\0\x01\0aePS\0\0\0\x01\x02";
         const ITEM: &[u8] = b"apso\0\0\0\x28mlcl\0\0\0\x20mlit\0\0\0\x18miid\0\0\0\x04\0\0\0\x0bmcti\0\0\0\x04\0\0\0\x0d";
         let requests = fake_itunes(
             vec![
                 (200, LOGIN),
+                (200, DATABASES),
+                (200, PLAYLISTS),
                 (200, DATABASES),
                 (200, PLAYLISTS),
                 (200, ITEM),
@@ -861,6 +869,12 @@ mod tests {
                     session: 0,
                 };
                 client.login_session("").unwrap();
+                let playlists = client.playlists().unwrap();
+                let playlist = &playlists[0];
+                assert_eq!(playlist.item_count, Some(9));
+                assert!(playlist.smart);
+                assert!(!playlist.base_playlist);
+                assert_eq!(playlist.special_playlist, Some(2));
                 let item = client.first_playlist_item("Mix").unwrap().unwrap();
                 assert_eq!(item.track_id, 11);
                 assert_eq!(item.container_item_id, 13);
@@ -871,7 +885,8 @@ mod tests {
         assert!(!requests[0].contains("hasFP"));
         assert!(requests[1].starts_with("GET /databases?session-id=1 "));
         assert!(requests[2].starts_with("GET /databases/3/containers?session-id=1&"));
-        assert!(requests[3].starts_with("GET /databases/3/containers/8/items?session-id=1&"));
+        assert!(requests[2].contains("dmap.itemcount"));
+        assert!(requests[5].starts_with("GET /databases/3/containers/8/items?session-id=1&"));
     }
 
     #[test]
