@@ -24,10 +24,14 @@ Run these commands from the directory containing a separately staged versioned L
     ./itunesha-v0.3.0-armv7 --pair-dacp music-pc.local
     ./itunesha-v0.3.0-armv7 --json --list-speakers
     ./itunesha-v0.3.0-armv7 --json --active-speakers
+    ./itunesha-v0.3.0-armv7 --dacp-status
+    ./itunesha-v0.3.0-armv7 --dacp-volumes
     ./itunesha-v0.3.0-armv7 action=Play
     ./itunesha-v0.3.0-armv7 action=Pause
     ITUNESHA_TIMING=1 ./itunesha-v0.3.0-armv7 --set-speakers "Study Speaker"
     ./itunesha-v0.3.0-armv7 --set-speakers "Study Speaker" "Hall Speaker"
+
+Use a dedicated absolute `XDG_CONFIG_HOME` on each development client. Pair independently, one client at a time. The CLI verifies authenticated speaker access before saving a pairing. Record the current playlist in iTunes and use `--dacp-status` to capture the reported track name, playback state, shuffle and time fields. This snapshot may contain private track names. An unavailable optional field appears as null.
 
 Capture the initial playlist, track, playhead, playback, shuffle, output and volume settings before making changes. Repeat the unchanged selection and check for zero toggles. Restore the initial output set and playback state through iTunes and verify the remaining settings there. Use a supervised listener and time from command invocation until audible playback on the requested output. Time request completion, CLI wall time and selected-output read-back independently.
 

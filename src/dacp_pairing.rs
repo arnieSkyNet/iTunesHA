@@ -248,6 +248,8 @@ pub fn pair(host: &str, port: u16) -> Result<(), String> {
     let remote = hosts
         .first()
         .ok_or("PIN pairing needs a reachable IPv4 iTunes host.")?;
+    let directory = crate::dacp::profile()?;
+    let _lock = crate::dacp::lock(&directory)?;
     if crate::dacp::configured() {
         return Err("This profile already has a DACP pairing.".into());
     }
@@ -301,7 +303,7 @@ pub fn pair(host: &str, port: u16) -> Result<(), String> {
             Ok((stream, peer)) if hosts.iter().any(|host| host.ip() == peer.ip()) => {
                 if reply(stream, &expected, &random[..8]).unwrap_or(false) {
                     drop(_advertisement);
-                    return credential.save();
+                    return credential.save(&directory);
                 }
                 rejected += 1;
                 if rejected >= 8 {
@@ -354,6 +356,27 @@ pub fn discover() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn callback_returns_credential_only_for_matching_pin_digest() {
+        use super::*;
+        use std::io::Read;
+
+        let listener = TcpListener::bind(("localhost", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let guid = 1_u64.to_be_bytes();
+        let expected = challenge("0000000000000001", "0123");
+        for (digest, accepted) in [("incorrect", false), (expected.as_str(), true)] {
+            let mut client = TcpStream::connect(address).unwrap();
+            write!(client, "GET /pair?pairingcode={digest} HTTP/1.1\r\n\r\n").unwrap();
+            let (stream, _) = listener.accept().unwrap();
+            assert_eq!(reply(stream, &expected, &guid).unwrap(), accepted);
+            let mut response = Vec::new();
+            client.read_to_end(&mut response).unwrap();
+            assert_eq!(response.starts_with(b"HTTP/1.1 200 "), accepted);
+            assert_eq!(response.windows(4).any(|part| part == b"cmpg"), accepted);
+        }
+    }
+
     #[test]
     fn legacy_pairing_digest() {
         assert_eq!(

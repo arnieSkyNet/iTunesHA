@@ -23,8 +23,8 @@ Build natively with Rust and a platform linker. The command parser and DACP clie
 | --- | --- | --- |
 | Windows x86 | `i686-pc-windows-msvc` | Historical COM and local Windows candidate build. |
 | Windows x64 | `x86_64-pc-windows-msvc` | Historical COM and local Windows candidate build. |
-| Raspberry Pi 3 B+ with 32-bit Bookworm | `armv7-unknown-linux-gnueabihf` | Target ABI inspected. Release linking and runtime pending. |
-| Linux x64 or ARM64 | `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` | Candidate targets. |
+| Raspberry Pi 3 B+ with 32-bit Bookworm | `armv7-unknown-linux-gnueabihf` | Bookworm-compatible build and version smoke test. See the test record. |
+| Linux x64 or ARM64 | `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` | Native x86_64 build and automated suite. ARM64 remains a candidate. |
 | macOS Intel or Apple silicon | `x86_64-apple-darwin` or `aarch64-apple-darwin` | Candidate targets. |
 
 For 32-bit Raspberry Pi OS, confirm the running userland with `getconf LONG_BIT` and `dpkg --print-architecture`. Expect 32 and armhf. A Bookworm-compatible ARM hard-float linker and sysroot are needed for cross-compilation. On a native ARMv7 Rust toolchain, run:
@@ -36,6 +36,8 @@ For 32-bit Raspberry Pi OS, confirm the running userland with `getconf LONG_BIT`
     file target/armv7-unknown-linux-gnueabihf/release/itunesha
     readelf -h -l -A target/armv7-unknown-linux-gnueabihf/release/itunesha
     target/armv7-unknown-linux-gnueabihf/release/itunesha --version
+
+When cross-building from a newer Debian release, set `CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER` to a wrapper that invokes ARM hard-float GCC with a Bookworm ARM hard-float sysroot. Give the wrapper the sysroot's C runtime startup objects and library search path. Check the executable's versioned glibc imports with `readelf --version-info`. Bookworm provides glibc 2.36.
 
 Check ELF32, ARM, hard-float ABI and the interpreter available on the target. The same source can be tried on native macOS and Linux using their own target and toolchain. [Rust Arm Linux targets](https://doc.rust-lang.org/stable/rustc/platform-support/arm-linux.html)
 

@@ -30,13 +30,13 @@ Run iTunesHA directly from a shell or use optional voice automation. In the diag
 
 ![A navigation routine runs the configured command over SSH via HA Bridge. iTunesHA calls COM to move to the next or previous track.](images/next-previous.svg)
 
-The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
+The candidate exposes explicit DACP qualification commands for Next and Previous. Live parity remains open. The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
 
 ## Shuffle
 
 ![A shuffle routine activates a virtual light bulb and HA Bridge runs the command over SSH. iTunesHA changes the current playlist’s shuffle setting through COM.](images/shuffle.svg)
 
-On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
+The explicit DACP shuffle qualification command verifies the reported shuffle property. Per-playlist parity remains open. On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
 
 ## Playlist selection
 

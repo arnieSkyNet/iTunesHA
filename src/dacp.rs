@@ -59,22 +59,28 @@ impl Credential {
         let credential: Self = serde_json::from_reader(input.take(4096))
             .map_err(|_| "Invalid pairing import file.")?;
         credential.validate()?;
-        let mut client = Client::login(&credential)?;
+        let directory = profile()?;
+        let _lock = lock(&directory)?;
+        credential.save(&directory)
+    }
+
+    pub fn save(&self, directory: &Path) -> Result<(), String> {
+        self.validate()?;
+        let path = directory.join("pairing.json");
+        if configured() {
+            return Err("This profile already has a DACP pairing.".into());
+        }
+        let mut client = Client::login(self)?;
         let speakers = client.speakers();
         client.close();
         speakers?;
-        credential.save()
-    }
-
-    pub fn save(&self) -> Result<(), String> {
-        self.validate()?;
-        let directory = profile()?;
-        let _lock = lock(&directory)?;
-        let path = directory.join("pairing.json");
-        if path.exists() {
-            return Err("This profile already has a DACP pairing.".into());
-        }
         let pending = directory.join("pairing.pending");
+        // The profile lock is held, so an old pending file cannot belong to a live writer.
+        match fs::remove_file(&pending) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("Cannot remove incomplete pairing file.".into()),
+        }
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -198,7 +204,7 @@ pub fn configured() -> bool {
     })
 }
 
-fn profile() -> Result<PathBuf, String> {
+pub(crate) fn profile() -> Result<PathBuf, String> {
     let path = profile_path()?;
     if !path.exists() {
         #[cfg(windows)]
@@ -227,7 +233,7 @@ fn profile() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn lock(directory: &Path) -> Result<File, String> {
+pub(crate) fn lock(directory: &Path) -> Result<File, String> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -547,11 +553,36 @@ impl<'a> Client<'a> {
         Ok(())
     }
 
+    fn playback_status(&mut self) -> Result<Vec<u8>, String> {
+        self.control("playstatusupdate", "&revision-number=0", true)
+    }
+
+    fn playback_snapshot(&mut self) -> Result<(), String> {
+        let body = self.playback_status()?;
+        let items = container(&body, b"cmst")?;
+        let optional_number = |tag: &[u8]| field(&items, tag)?.map(number).transpose();
+        let track = field(&items, b"cann")?
+            .map(std::str::from_utf8)
+            .transpose()
+            .map_err(|_| "Invalid DACP track name.")?;
+        println!(
+            "{}",
+            serde_json::json!({
+                "player_state": number(required(&items, b"caps")?)?,
+                "track": track,
+                "shuffle_reported": optional_number(b"cash")?,
+                "remaining_ms": optional_number(b"cant")?,
+                "duration_ms": optional_number(b"cast")?,
+            })
+        );
+        Ok(())
+    }
+
     fn transport(&mut self, action: Transport) -> Result<(), String> {
         let endpoint = match action {
             Transport::Play => "play",
             Transport::TogglePlayback => {
-                let body = self.control("playstatusupdate", "&revision-number=0", true)?;
+                let body = self.playback_status()?;
                 match number(required(&container(&body, b"cmst")?, b"caps")?)? {
                     4 => "pause",
                     2 | 3 => "play",
@@ -606,6 +637,12 @@ pub fn run_volume_snapshot() -> Result<(), String> {
     let directory = profile()?;
     let _lock = lock(&directory)?;
     with_client(&directory, |client| client.volume_snapshot())
+}
+
+pub fn run_playback_snapshot() -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    with_client(&directory, |client| client.playback_snapshot())
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 948" width="420" height="948" role="img" aria-labelledby="title desc">
 <title id="title">Speaker selection</title>
-<desc id="desc">Human voice command. Alexa, use the study speaker. Amazon Alexa. Recognises the voice command. Alexa routine. Study speaker routine. Virtual light bulb. Dim → choose the study preset. HA Bridge. Java application on the bridge host. Configured command. Starts the local iTunesHA client. Paired iTunes hostname. Connects over the local network. iTunesHA. speaker=study. Exact speaker, alias or group. Direct DACP request. List, select and verify AirPlay outputs. iTunes result. Verifies the selected iTunes outputs</desc>
+<desc id="desc">Human voice command. Alexa, use the study speaker. Amazon Alexa. Recognises the voice command. Alexa routine. Study speaker routine. Virtual light bulb. Dim → choose the study preset. HA Bridge. Java application on the bridge host. Configured command. Starts the local iTunesHA client. Paired iTunes hostname. Connects over the local network. iTunesHA. speaker=study. Exact speaker, alias or group. Direct DACP request. List, select and verify AirPlay outputs. iTunes result. Reads back selected AirPlay outputs</desc>
 <rect width="420" height="948" rx="20" fill="#102031"/>
   <rect x="14" y="16" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <path d="M210 88v16m-5-5 5 5 5-5" fill="none" stroke="#84e7db" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -50,5 +50,5 @@
   <rect x="14" y="862" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
   <g transform="translate(34 885) scale(1.35)" color="#84e7db" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></g>
   <text x="84" y="891" font-family="system-ui,sans-serif" font-size="20" fill="#edf7ff" font-weight="700">iTunes result</text>
-  <text x="84" y="913" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Verifies the selected iTunes outputs</text>
+  <text x="84" y="913" font-family="system-ui,sans-serif" font-size="15" fill="#edf7ff">Reads back selected AirPlay outputs</text>
 </svg>

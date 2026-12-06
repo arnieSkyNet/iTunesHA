@@ -1,5 +1,12 @@
 # Testing requirements
 
+## v0.3.0 Debian development checks
+
+- Debian 13 x86_64 built the native release. Formatting, Clippy with warnings denied and all 18 automated tests passed.
+- The ARM hard-float release linked against a Bookworm sysroot and used no glibc symbol version newer than 2.34. The staged executable returned version 0.3.0 on a Raspberry Pi 3 B+ with 32-bit Bookworm, and its SHA-256 matched the cross-build. ARMv7 Clippy passed, and all 15 unit tests and CLI smoke checks passed on the Pi.
+- Both Linux clients reached the iTunes information endpoint over HTTP. That endpoint is unauthenticated. Both clients started their PIN callback listener and DNS-SD publication. Fresh PIN acceptance and live DACP command parity remain pending.
+- The previously reported CLI time of approximately 208293 milliseconds is separate from the shorter recorded CLI samples below. Its test conditions need confirmation. The 68-second audible baseline and 13-second target require a supervised measurement taken independently of HTTP completion and output read-back.
+
 ## v0.3.0 direct DACP qualification
 
 An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 68 seconds and the target is 13 seconds. Supervised listening is pending.

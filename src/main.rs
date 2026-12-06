@@ -26,7 +26,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --set-alias KEY NAME | --remove-alias KEY | --list-aliases
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
        itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
-       itunesha --dacp-volumes | --dacp-transport Next|Previous|Shuffle
+       itunesha --dacp-status | --dacp-volumes | --dacp-transport Next|Previous|Shuffle
        itunesha --show-config | --help | --version
        itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
@@ -110,9 +110,10 @@ fn main() -> ExitCode {
     }
     if args
         .iter()
-        .any(|arg| arg == "--dacp-volumes" || arg == "--dacp-transport")
+        .any(|arg| arg == "--dacp-status" || arg == "--dacp-volumes" || arg == "--dacp-transport")
     {
         match args.as_slice() {
+            [flag] if flag == "--dacp-status" => return finish(dacp::run_playback_snapshot()),
             [flag] if flag == "--dacp-volumes" => return finish(dacp::run_volume_snapshot()),
             [flag, action] if flag == "--dacp-transport" => {
                 let action = match action.to_str() {
@@ -128,7 +129,7 @@ fn main() -> ExitCode {
             _ => {}
         }
         eprintln!(
-            "itunesha: Use --dacp-volumes or --dacp-transport Next|Previous|Shuffle standalone."
+            "itunesha: Use --dacp-status, --dacp-volumes or --dacp-transport Next|Previous|Shuffle standalone."
         );
         return ExitCode::from(2);
     }

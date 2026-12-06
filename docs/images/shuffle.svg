@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 948" width="420" height="948" role="img" aria-labelledby="title desc">
-<title id="title">Shuffle</title>
+<title id="title">Shuffle through Windows COM</title>
 <desc id="desc">Human voice command. Alexa, toggle iTunes shuffle. Amazon Alexa. Recognises the voice command. Alexa routine. Shuffle routine. Virtual light bulb. On → toggle shuffle. HA Bridge. Java application on the bridge host. Configured command. Runs SSH for a separate host. SSH connection. Connects to the Windows iTunes host. iTunesHA.exe. action=Shuffle. Windows compatibility. iTunes COM · CurrentPlaylist.Shuffle. iTunes result. Inverts the current shuffle setting</desc>
 <rect width="420" height="948" rx="20" fill="#102031"/>
   <rect x="14" y="16" width="392" height="68" rx="13" fill="#1b3249" stroke="#5e849e"/>
