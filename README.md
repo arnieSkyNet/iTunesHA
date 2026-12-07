@@ -1,4 +1,10 @@
-# iTunesHA
+# iTunes Home Automation (iTunesHA)
+
+iTunesHA is a lightweight, cross-platform command-line application for controlling iTunes remotely. It is designed to integrate with home automation systems and is not limited to Amazon Alexa or HA Bridge. Its command-line interface can be used as the foundation for integrations with Home Assistant, Google Home, Apple Siri and Shortcuts, openHAB, Node-RED, custom scripts and other automation platforms. Neither Alexa nor HA Bridge is required.
+
+**Demonstrated integration.** The diagrams below show the existing Amazon Alexa and HA Bridge setup. The [test record](TESTING.md#native-armv7-production-migration) documents live verification of the HA Bridge command mappings.
+
+**Potential integrations.** Home Assistant, Google Home, Apple Siri and Shortcuts, openHAB, Node-RED and other custom automation integrations are possibilities for the CLI. The project has no recorded integration tests for those platforms.
 
 Play and pause iTunes, change tracks, shuffle, start a playlist or choose speakers from the command line. With a paired DACP profile, iTunesHA v0.3.0 connects directly to iTunes for playback and speaker selection. Run it directly or connect it to Alexa with HA Bridge. The bridge is a separate Java application and can run on another computer or on the same Windows machine. [Official HA Bridge repository](https://github.com/bwssytems/ha-bridge)
 
