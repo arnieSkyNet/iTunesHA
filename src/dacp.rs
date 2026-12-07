@@ -61,16 +61,16 @@ impl Credential {
         credential.validate()?;
         let directory = profile()?;
         let _lock = lock(&directory)?;
-        credential.save(&directory)
+        credential.save(&directory, false)
     }
 
-    pub fn save(&self, directory: &Path) -> Result<(), String> {
+    pub fn save(&self, directory: &Path, fresh_pairing: bool) -> Result<(), String> {
         self.validate()?;
         let path = directory.join("pairing.json");
         if configured() {
             return Err("This profile already has a DACP pairing.".into());
         }
-        let mut client = Client::login(self)?;
+        let mut client = Client::connect(self, fresh_pairing)?;
         let speakers = client.speakers();
         client.close();
         speakers?;
@@ -344,21 +344,49 @@ struct PlaylistItem {
 
 impl<'a> Client<'a> {
     fn login(credential: &'a Credential) -> Result<Self, String> {
+        Self::connect(credential, false)
+    }
+
+    fn connect(credential: &'a Credential, fresh_pairing: bool) -> Result<Self, String> {
         let mut client = Self {
             credential,
             session: 0,
         };
-        client.renew()?;
+        client.login_controller(fresh_pairing)?;
         Ok(client)
     }
 
     fn renew(&mut self) -> Result<(), String> {
-        self.login_session("&hasFP=1")
+        self.login_controller(false)
+    }
+
+    fn login_controller(&mut self, fresh_pairing: bool) -> Result<(), String> {
+        // An accepted callback can precede the server making the new pairing
+        // available to /login. Only retry that login, never a control request.
+        let delays = [250, 500, 1000, 2000];
+        let retries = if fresh_pairing {
+            delays.as_slice()
+        } else {
+            &[]
+        };
+        self.login_with_retries("&hasFP=1", retries)
     }
 
     fn login_session(&mut self, options: &str) -> Result<(), String> {
+        self.login_with_retries(options, &[])
+    }
+
+    fn login_with_retries(&mut self, options: &str, delays: &[u64]) -> Result<(), String> {
         let query = format!("pairing-guid=0x{}{options}", self.credential.pairing_guid);
-        let (status, body) = self.http("/login", &query, "login")?;
+        let mut response = self.http("/login", &query, "login")?;
+        for &delay in delays {
+            if response.0 != 503 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(delay));
+            response = self.http("/login", &query, "login")?;
+        }
+        let (status, body) = response;
         if status != 200 {
             return Err(format!("DACP paired login returned HTTP {status}."));
         }
@@ -907,6 +935,24 @@ mod tests {
     }
 
     const LOGIN: &[u8] = b"mlog\0\0\0\x0cmlid\0\0\0\x04\0\0\0\x01";
+
+    #[test]
+    fn fresh_pairing_retries_the_same_login_after_http_503() {
+        let requests = fake_itunes(vec![(503, b""), (200, LOGIN), (204, b"")], |credential| {
+            Client::connect(credential, true).unwrap().close()
+        });
+        assert_eq!(requests[0], requests[1]);
+        assert!(requests[0].starts_with("GET /login?"));
+        assert!(requests[2].starts_with("GET /logout?"));
+
+        let requests = fake_itunes(vec![(503, b"")], |credential| {
+            assert_eq!(
+                Client::login(credential).err().unwrap(),
+                "DACP paired login returned HTTP 503."
+            );
+        });
+        assert_eq!(requests.len(), 1);
+    }
 
     #[test]
     fn library_reads_use_guid_only_session_and_distinct_item_ids() {

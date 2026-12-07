@@ -302,8 +302,9 @@ pub fn pair(host: &str, port: u16) -> Result<(), String> {
         match listener.accept() {
             Ok((stream, peer)) if hosts.iter().any(|host| host.ip() == peer.ip()) => {
                 if reply(stream, &expected, &random[..8]).unwrap_or(false) {
-                    drop(_advertisement);
-                    return credential.save(&directory);
+                    credential.save(&directory, true)?;
+                    eprintln!("DACP pairing verified and saved.");
+                    return Ok(());
                 }
                 rejected += 1;
                 if rejected >= 8 {

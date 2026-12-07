@@ -115,6 +115,12 @@ Use a disposable playback queue or a playlist and track that the operator can re
 
 During a maintenance window, save `--dacp-status`, `--dacp-volumes` and `--json --active-speakers`, then have the operator quit iTunes normally. While it is closed, run only `--dacp-status` and verify that it fails. Reopen iTunes normally, then repeat the same reads and `--dacp-playlists`. Confirm authentication succeeds with the retained profile and restore the recorded state in iTunes if needed.
 
+## PIN confirmation and authenticated login
+
+The iTunes confirmation acknowledges the PIN callback. iTunesHA keeps its Remote advertisement active while it verifies authenticated login and speaker discovery. A new pairing retries only login if iTunes responds with HTTP 503, then writes the local profile after verification. The CLI prints `DACP pairing verified and saved.` when that step finishes.
+
+On Linux, the Avahi Bonjour compatibility library may print a notice when registering the Remote. A successful PIN callback followed by HTTP 503 places the observed failure at authenticated login. An unrecognised pairing also returned HTTP 503 in the compatibility checks, so the status alone cannot determine why verification failed.
+
 ## Modal dialogue checks
 
 During an earlier test, the TCP listener continued accepting connections while the unauthenticated server-information request and both paired login modes timed out. The operator found an iTunes software update dialogue during the lockup and restored service by terminating and upgrading iTunes. After the upgrade, the same listener accepted TCP connections, server information returned HTTP 200, and paired status read-back succeeded. Dismissal without restart remains untested.
