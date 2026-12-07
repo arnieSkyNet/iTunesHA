@@ -29,6 +29,25 @@ fn non_commands_do_not_require_itunes() {
 }
 
 #[test]
+fn standard_transport_commands_reach_the_dacp_profile() {
+    for action in ["action=Next", "action=Previous", "action=Shuffle"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_itunesha"))
+            .env("ITUNESHA_BACKEND", "dacp")
+            .env("XDG_CONFIG_HOME", "relative-test-profile")
+            .env("LOCALAPPDATA", "relative-test-profile")
+            .env_remove("ITUNESHA_TIMING")
+            .arg(action)
+            .output()
+            .expect("run the test executable");
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).trim(),
+            "itunesha: No absolute user profile directory."
+        );
+    }
+}
+
+#[test]
 fn mixed_or_malformed_requests_fail_before_itunes() {
     for args in [
         &["speaker=example", "action=Play"][..],

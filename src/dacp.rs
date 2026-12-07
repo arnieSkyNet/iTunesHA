@@ -782,13 +782,6 @@ pub fn run_speaker(request: speaker::Request) -> Result<(), String> {
 }
 
 pub fn run_transport(action: Transport) -> Result<(), String> {
-    if !matches!(action, Transport::Play | Transport::TogglePlayback) {
-        return Err("Use the Windows compatibility backend or the explicit --dacp-transport qualification command.".into());
-    }
-    run_candidate_transport(action)
-}
-
-pub fn run_candidate_transport(action: Transport) -> Result<(), String> {
     let directory = profile()?;
     let _lock = lock(&directory)?;
     with_client(&directory, |client| client.transport(action))

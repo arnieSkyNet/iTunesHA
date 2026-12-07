@@ -13,7 +13,7 @@ The fresh Linux pairing survived repeated client process exits and authenticated
 | Case | Native Linux observation |
 | --- | --- |
 | Play and Pause | Play resumed the original track. The reported playhead advanced after startup. Pause toggled in both directions. |
-| Next and Previous | Each moved one track in the tested queue and preserved playing state when starting from playback. From paused, the commands reported player state 2, whereas the Windows compatibility tests preserved paused state. The state persisted at a delayed read-back. Keep the explicit DACP qualification route while paused parity is open. |
+| Next and Previous | Each moved one track in the tested queue and preserved playing state when starting from playback. From paused, the commands reported player state 2, whereas the Windows compatibility tests preserved paused state. The state persisted at a delayed read-back. See the later standard transport checks for subsequent playback behaviour. |
 | Shuffle | The reported property toggled and was restored on the original track. Behaviour across other ordinary and Smart Playlist contexts remains open. |
 | Ordinary and Smart Playlists | A GUID-only session enabled DAAP database, playlist and item reads. The native CLI listed 32 rows without a Smart Playlist marker and nine with it, and resolved a first item for each playlist type. Counts matched the item responses for both sampled playlists. Read-only probes also verified grouping, sorted browse and track artwork. A native playspec run started the first track of a named ordinary playlist. The 14 following queue entries matched the catalogue in order. Player status omitted the playlist container ID. Smart Playlist playback remains open. |
 | Speakers | Exclusive and multiple selection, add and remove, alias and group no-ops, concurrent repeated selections, unknown names and final-output rejection passed. One exclusive switch preserved the reported playing track and playback state. |
@@ -43,6 +43,8 @@ The native Linux client authenticated with its retained PIN pairing after the Wi
 | Next and Previous | Both navigated to the expected track while playing. Navigation from a paused queue selected a different track and remained non-playing. Starting from state 3, iTunes reported state 2 after navigation. Explicit Play resumed playback. |
 | Shuffle | The property toggled and was restored while playing and while paused. The changed value carried across the two playlists in both directions. |
 | Library selection research | An exact artist query returned matching entries. The sampled track-name and album queries returned no matches in that request form. A single-track cue returned HTTP and DMAP status 200 without verified playback of the requested track. |
+
+The standard CLI entries `action=Next`, `action=Previous` and `action=Shuffle` passed in both a sampled ordinary playlist and a sampled Smart Playlist. After paused Next or Previous reported state 2, both explicit Play and the Pause toggle started the newly selected track and its playhead advanced. The legacy `action=Resume` left the selected track and paused state untouched. The run ended in state 3 with unchanged speaker and volume read-back.
 
 Earlier HTTP timeouts coincided with an operator-observed software update dialogue. Restart and upgrade restored service with the retained pairing. The effect of dismissing the dialogue alone and the behaviour of missing-file notifications remain unverified.
 

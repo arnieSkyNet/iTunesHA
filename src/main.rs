@@ -143,7 +143,7 @@ fn main() -> ExitCode {
                 };
                 if let Some(action) = action {
                     speaker_timing::start(speaker_timing::requested(), entered);
-                    let result = dacp::run_candidate_transport(action);
+                    let result = dacp::run_transport(action);
                     if let Some(trace) = speaker_timing::finish() {
                         eprintln!("{}", serde_json::json!({ "itunesha_timing": trace }));
                     }

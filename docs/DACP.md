@@ -39,20 +39,20 @@ Only one invocation per DACP profile executes at a time. Other client computers 
 
 ## Compatibility and research
 
-The direct route supports Play, Pause toggle, speaker discovery, exact and multiple output selection, add and remove, aliases and groups. Legacy literal `action=Resume` is a silent no-op. Use `action=Play` to resume.
+The direct route supports Play, Pause toggle, Next, Previous, Shuffle, named playlists, speaker discovery, exact and multiple output selection, add and remove, aliases and groups. Legacy literal `action=Resume` is a silent no-op. Use `action=Play` to resume.
 
-Use the explicit qualification commands with a paired test profile:
+Use the standard commands with a paired profile:
 
-    itunesha --dacp-transport Next
-    itunesha --dacp-transport Previous
-    itunesha --dacp-transport Shuffle
+    itunesha action=Next
+    itunesha action=Previous
+    itunesha action=Shuffle
     itunesha --dacp-volumes
 
-The navigation commands send one request. On the classic Windows x86 iTunes host, both preserved playing state from playback. From paused, both navigated and reported player state 2 instead of preserving the paused state as COM did. Track boundaries still need qualification. The shuffle command reads the reported two-state property, writes the opposite value once and checks the result. The native Linux client verified reversible shuffle changes while playing and paused. On iTunes 12.13.12.3 the changed value carried across ordinary and Smart Playlists in both directions, unlike the per-playlist setting used by COM. The classic host accepted play queue reads in both session modes. Direct playlist browsing uses the separate library session described below. To collect separate request timing for these transport probes, set `ITUNESHA_TIMING=1`.
+The navigation commands send one request. On the classic Windows x86 iTunes host, both preserved playing state from playback. From paused, both selected a different track and remained non-playing. On iTunes 12.13.12.3 the reported state moved from 3 to 2. Both explicit Play and the Pause toggle started the newly selected track and advanced its playhead. Track boundaries still need qualification. The shuffle command reads the reported two-state property, writes the opposite value once and checks the result. The native Linux client verified reversible shuffle changes while playing and paused. On iTunes 12.13.12.3 the changed value carried across ordinary and Smart Playlists in both directions, unlike the per-playlist setting used by COM. The classic host accepted play queue reads in both session modes. Direct playlist browsing uses the separate library session described below. To collect separate request timing for these transport probes, set `ITUNESHA_TIMING=1`.
 
 The read-only volume command reports the master value, reported per-output values and active speaker names. Its two requests are separate observations. Save the output privately because it can contain speaker names. To compare with Apple Remote, capture the starting snapshot, repeat the same output selection through Apple Remote without touching its volume controls, then capture another snapshot. Record the starting and ending output sets and both master and individual levels, including inactive outputs. Switching changed reported volume values in the existing direct-client tests. In a later native Linux playing test, restoring the original output left a different master level and one different per-output value. Apple Remote parity and exact restoration for that case remain unverified.
 
-For Windows-compatible Next, Previous, Shuffle and playlist playback, use `ITUNESHA_BACKEND=legacy` on the Windows iTunes computer. In PowerShell set `$env:ITUNESHA_BACKEND = 'legacy'` before invoking the CLI. Windows uses its legacy backend by default until that user pairs a DACP profile. Linux and macOS use DACP. The DACP profile has its own aliases and groups.
+For the original COM transport and per-playlist shuffle, use `ITUNESHA_BACKEND=legacy` on the Windows iTunes computer. In PowerShell set `$env:ITUNESHA_BACKEND = 'legacy'` before invoking the CLI. Windows uses its legacy backend by default until that user pairs a DACP profile. Linux and macOS use DACP. The DACP profile has its own aliases and groups.
 
 ## Playlist browsing and playback research
 
@@ -111,15 +111,15 @@ Time audible activation from the phone tap with the same observer. Capture immed
 
 ## Supervised playlist and restart qualification
 
-Use a disposable playback queue or a playlist and track that the operator can restore. Select an existing ordinary playlist in iPhone Remote, then an existing Smart Playlist. Confirm each selected item belongs to the intended list in iTunes. To check shuffle scope, record both playlists' initial shuffle states. Toggle it in the first playlist with `--dacp-transport Shuffle`, inspect the second, return to the first and inspect it again. Repeat in the other direction and restore both original settings. A single queue cannot establish per-playlist semantics.
+Use a disposable playback queue or a playlist and track that the operator can restore. Select an existing ordinary playlist in iPhone Remote, then an existing Smart Playlist. Confirm each selected item belongs to the intended list in iTunes. To check shuffle scope, record both playlists' initial shuffle states. Toggle it in the first playlist with `action=Shuffle`, inspect the second, return to the first and inspect it again. Repeat in the other direction and restore both original settings. A single queue cannot establish per-playlist semantics.
 
 During a maintenance window, save `--dacp-status`, `--dacp-volumes` and `--json --active-speakers`, then have the operator quit iTunes normally. While it is closed, run only `--dacp-status` and verify that it fails. Reopen iTunes normally, then repeat the same reads and `--dacp-playlists`. Confirm authentication succeeds with the retained profile and restore the recorded state in iTunes if needed.
 
 ## Modal dialogue checks
 
-During an earlier test, the TCP listener continued accepting connections while the unauthenticated server-information request and both paired login modes timed out. The operator found an iTunes software update dialogue during the lockup and restored service by terminating and upgrading iTunes. Because dismissal without restart was untested, the evidence establishes an association rather than the cause of the hang.
+During an earlier test, the TCP listener continued accepting connections while the unauthenticated server-information request and both paired login modes timed out. The operator found an iTunes software update dialogue during the lockup and restored service by terminating and upgrading iTunes. After the upgrade, the same listener accepted TCP connections, server information returned HTTP 200, and paired status read-back succeeded. Dismissal without restart remains untested.
 
-For a supervised comparison, record a healthy status read, then repeat the read while the operator observes a dialogue and again after dismissal, before restarting iTunes. Record whether TCP connects, whether server information responds, and whether a paired status read succeeds. For a missing-file notification, use an already-known unavailable item with the operator present. Preserve files and library entries. If a write timed out, read back the player before issuing another command.
+For a supervised comparison, record a healthy status read, then repeat the read while the operator observes a dialogue and again after dismissal, before restarting iTunes. Record whether TCP connects, whether server information responds, and whether a paired status read succeeds. For a missing-file notification, use an already-known unavailable item with the operator present and dismiss any locate-file prompt without changing the library. If a paired status read still succeeds while a prompt is visible, record that separately from a playback failure. Preserve files and library entries. If a write timed out, read back the player before issuing another command.
 
 ## Legacy versions
 

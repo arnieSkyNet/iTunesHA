@@ -30,13 +30,13 @@ Run iTunesHA directly from a shell or use optional voice automation. In the diag
 
 ![A navigation routine runs the configured command over SSH via HA Bridge. iTunesHA calls COM to move to the next or previous track.](images/next-previous.svg)
 
-The candidate exposes explicit DACP qualification commands for Next and Previous. The classic Windows x86 iTunes host reported a different post-command state from Windows COM when navigating from pause. The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
+With a paired DACP profile, `action=Next` and `action=Previous` move through the queue. Navigation from pause can change the reported state from 3 to 2 while playback stays paused. Play and the Pause toggle can both start the newly selected track. The Windows compatibility commands call COM `NextTrack` or `PreviousTrack`. iTunes chooses the track and manages playback state and any resulting playback-history updates.
 
 ## Shuffle
 
 ![A shuffle routine activates a virtual light bulb and HA Bridge runs the command over SSH. iTunesHA changes the current playlist’s shuffle setting through COM.](images/shuffle.svg)
 
-The explicit DACP shuffle qualification command verifies the reported shuffle property. On the tested iTunes host, switching between ordinary and Smart Playlists carried the new shuffle setting across both contexts. On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
+With a paired DACP profile, `action=Shuffle` flips and verifies the reported shuffle property. On the tested iTunes host, switching between ordinary and Smart Playlists carried the new shuffle setting across both contexts. On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
 
 ## Playlist selection
 
