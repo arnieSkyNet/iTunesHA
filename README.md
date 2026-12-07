@@ -28,7 +28,7 @@ On Windows, use `.\itunesha.exe` from PowerShell. In iTunes, select the iTunesHA
 | [Playlist selection](docs/HOW-IT-WORKS.md#playlist-selection) | `'playlist=Evening Mix'` |
 | [Speaker selection](docs/HOW-IT-WORKS.md#speaker-selection) | `--set-speakers 'Study Speaker'` |
 
-Paired DACP profiles support Play, Pause toggle and speaker commands. The native DACP client can browse ordinary and Smart Playlists. Named playlist playback uses the Windows compatibility backend, which also provides the established Next, Previous and Shuffle behaviour. Set `ITUNESHA_BACKEND=legacy` to select it explicitly on Windows.
+Paired DACP profiles support Play, Pause toggle and speaker commands. The native DACP client can browse ordinary and Smart Playlists and look up names with `--check-playlist`. Use `--dacp-play-playlist NAME` for native playlist qualification. Named playlist playback uses the Windows compatibility backend, which also provides the established Next, Previous and Shuffle behaviour. Set `ITUNESHA_BACKEND=legacy` to select it explicitly on Windows.
 
 v0.2.1 is the established Windows COM and UI Automation version. v0.2.2 adds an [experimental resident speaker agent](docs/SPEAKERS.md#experimental-speaker-agent). Both remain independently buildable. See [legacy versions](docs/DACP.md#legacy-versions).
 

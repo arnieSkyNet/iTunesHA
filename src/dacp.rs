@@ -423,13 +423,19 @@ impl<'a> Client<'a> {
         Ok(playlists)
     }
 
-    fn first_playlist_item(&self, name: &str) -> Result<Option<PlaylistItem>, String> {
-        let playlists = self.playlists()?;
-        let mut matches = playlists.iter().filter(|playlist| playlist.name == name);
+    fn resolve_playlist(&self, name: &str) -> Result<Playlist, String> {
+        let mut matches = self
+            .playlists()?
+            .into_iter()
+            .filter(|playlist| playlist.name == name);
         let playlist = matches.next().ok_or("No matching DACP playlist.")?;
         if matches.next().is_some() {
             return Err("The DACP playlist name is ambiguous.".into());
         }
+        Ok(playlist)
+    }
+
+    fn first_playlist_item(&self, playlist: &Playlist) -> Result<Option<PlaylistItem>, String> {
         let path = format!(
             "/databases/{}/containers/{}/items",
             playlist.database_id, playlist.container_id
@@ -450,6 +456,48 @@ impl<'a> Client<'a> {
                 })
             })
             .transpose()
+    }
+
+    fn play_playlist(&mut self, name: &str) -> Result<(), String> {
+        let playlist = self.resolve_playlist(name)?;
+        let database = playlist
+            .database_persistent_id
+            .as_deref()
+            .ok_or("iTunes did not provide a persistent database ID.")?;
+        let container_id = playlist
+            .container_persistent_id
+            .as_deref()
+            .ok_or("iTunes did not provide a persistent playlist ID.")?;
+        let first = self
+            .first_playlist_item(&playlist)?
+            .ok_or("The DACP playlist contains no playable music items.")?;
+        // Classic iTunes requires literal quotes and colons in these specifiers.
+        let parameters = format!(
+            "&database-spec='dmap.persistentid:{database}'&container-spec='dmap.persistentid:{container_id}'&container-item-spec='dmap.containeritemid:0x{:X}'",
+            first.container_item_id
+        );
+        self.control("playspec", &parameters, false)?;
+        let unverified =
+            "Playlist playback is unverified. Read the current player state before retrying.";
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let body = self.playback_status().map_err(|_| unverified)?;
+            let status = container(&body, b"cmst").map_err(|_| unverified)?;
+            let state = optional_number(&status, b"caps").map_err(|_| unverified)?;
+            let identity = field(&status, b"canp").map_err(|_| unverified)?;
+            if state == Some(4)
+                && let Some(identity) = identity.filter(|identity| identity.len() == 16)
+                && number(&identity[..4])? == playlist.database_id
+                && matches!(number(&identity[4..8])?, id if id == 0 || id == playlist.container_id)
+                && number(&identity[12..])? == first.track_id
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(unverified.into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     fn http(&self, path: &str, query: &str, label: &'static str) -> Result<(u16, Vec<u8>), String> {
@@ -758,7 +806,9 @@ pub fn run_playback_snapshot() -> Result<(), String> {
     with_client(&directory, |client| client.playback_snapshot())
 }
 
-pub fn run_playlist_listing(name: Option<&str>) -> Result<(), String> {
+fn with_library_client<T>(
+    operation: impl FnOnce(&mut Client<'_>) -> Result<T, String>,
+) -> Result<T, String> {
     let directory = profile()?;
     let _lock = lock(&directory)?;
     let credential = Credential::load(&directory)?;
@@ -767,16 +817,33 @@ pub fn run_playlist_listing(name: Option<&str>) -> Result<(), String> {
         session: 0,
     };
     client.login_session("")?;
-    let result = match name {
-        Some(name) => client.first_playlist_item(name).and_then(|item| {
-            serde_json::to_string(&item).map_err(|_| "Cannot serialise DACP playlist item.".into())
-        }),
-        None => client.playlists().and_then(|list| {
-            serde_json::to_string(&list).map_err(|_| "Cannot serialise DACP playlists.".into())
-        }),
-    };
+    let result = operation(&mut client);
     client.close();
-    println!("{}", result?);
+    result
+}
+
+pub fn run_playlist_listing(name: Option<&str>) -> Result<(), String> {
+    with_library_client(|client| {
+        let json = match name {
+            Some(name) => {
+                let playlist = client.resolve_playlist(name)?;
+                serde_json::to_string(&client.first_playlist_item(&playlist)?)
+            }
+            None => serde_json::to_string(&client.playlists()?),
+        }
+        .map_err(|_| "Cannot serialise DACP playlist information.")?;
+        println!("{json}");
+        Ok(())
+    })
+}
+
+pub fn run_playlist(name: &str) -> Result<(), String> {
+    with_library_client(|client| client.play_playlist(name))
+}
+
+pub fn check_playlist(name: &str) -> Result<(), String> {
+    with_library_client(|client| client.resolve_playlist(name))?;
+    println!("Playlist found: {name:?}");
     Ok(())
 }
 
@@ -787,13 +854,14 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
-    fn fake_itunes(
-        responses: Vec<(u16, &'static [u8])>,
-        run: impl FnOnce(&Credential),
-    ) -> Vec<String> {
+    fn fake_itunes(responses: Vec<(u16, &[u8])>, run: impl FnOnce(&Credential)) -> Vec<String> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
+        let responses: Vec<_> = responses
+            .into_iter()
+            .map(|(status, body)| (status, body.to_vec()))
+            .collect();
         let server = std::thread::spawn(move || {
             let mut requests = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -831,7 +899,7 @@ mod tests {
                         body.len()
                     )
                     .unwrap();
-                    stream.write_all(body).unwrap();
+                    stream.write_all(&body).unwrap();
                 }
             }
             requests
@@ -875,7 +943,8 @@ mod tests {
                 assert!(playlist.smart);
                 assert!(!playlist.base_playlist);
                 assert_eq!(playlist.special_playlist, Some(2));
-                let item = client.first_playlist_item("Mix").unwrap().unwrap();
+                let playlist = client.resolve_playlist("Mix").unwrap();
+                let item = client.first_playlist_item(&playlist).unwrap().unwrap();
                 assert_eq!(item.track_id, 11);
                 assert_eq!(item.container_item_id, 13);
                 client.close();
@@ -916,6 +985,56 @@ mod tests {
         assert!(requests[3].contains("&properties=dacp.shufflestate "));
         assert!(requests[4].contains("&dacp.shufflestate=1 "));
         assert!(requests[5].contains("&properties=dacp.shufflestate "));
+    }
+
+    #[test]
+    fn named_playlist_submits_literal_playspec_and_verifies_playing_track() {
+        fn tag(key: &[u8; 4], value: &[u8]) -> Vec<u8> {
+            [key.as_slice(), &(value.len() as u32).to_be_bytes(), value].concat()
+        }
+        let listing =
+            |root, fields: &[Vec<u8>]| tag(root, &tag(b"mlcl", &tag(b"mlit", &fields.concat())));
+        let database = listing(b"avdb", &[tag(b"miid", &[3]), tag(b"mper", &[21])]);
+        let playlist = listing(
+            b"aply",
+            &[
+                tag(b"miid", &[8]),
+                tag(b"mper", &[22]),
+                tag(b"minm", b"Mix"),
+            ],
+        );
+        let item = listing(b"apso", &[tag(b"miid", &[11]), tag(b"mcti", &[13])]);
+        let identity = [3_u32, 0, 0, 11].map(u32::to_be_bytes).concat();
+        let playing = tag(
+            b"cmst",
+            &[tag(b"caps", &[4]), tag(b"canp", &identity)].concat(),
+        );
+        let requests = fake_itunes(
+            vec![
+                (200, LOGIN),
+                (200, &database),
+                (200, &playlist),
+                (200, &item),
+                (204, b""),
+                (200, &playing),
+                (204, b""),
+            ],
+            |credential| {
+                let mut client = Client {
+                    credential,
+                    session: 0,
+                };
+                client.login_session("").unwrap();
+                client.play_playlist("Mix").unwrap();
+                client.close();
+            },
+        );
+        assert_eq!(
+            requests[4].trim_end(),
+            "GET /ctrl-int/1/playspec?session-id=1&database-spec='dmap.persistentid:0x0000000000000015'&container-spec='dmap.persistentid:0x0000000000000016'&container-item-spec='dmap.containeritemid:0xD' HTTP/1.1",
+        );
+        assert!(requests[5].starts_with("GET /ctrl-int/1/playstatusupdate?"));
+        assert!(requests[6].starts_with("GET /logout?"));
     }
 
     #[test]

@@ -28,6 +28,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
        itunesha --dacp-status | --dacp-volumes | --dacp-transport Next|Previous|Shuffle
        itunesha --dacp-playlists | --dacp-playlist-first-item NAME
+       itunesha --dacp-play-playlist NAME
        itunesha --show-config | --help | --version
        itunesha --start-speaker-agent | --speaker-agent-status | --stop-speaker-agent
 
@@ -115,6 +116,7 @@ fn main() -> ExitCode {
             || arg == "--dacp-transport"
             || arg == "--dacp-playlists"
             || arg == "--dacp-playlist-first-item"
+            || arg == "--dacp-play-playlist"
     }) {
         match args.as_slice() {
             [flag] if flag == "--dacp-status" => return finish(dacp::run_playback_snapshot()),
@@ -124,6 +126,11 @@ fn main() -> ExitCode {
             [flag, name] if flag == "--dacp-playlist-first-item" => {
                 if let Some(name) = name.to_str().filter(|name| !name.is_empty()) {
                     return finish(dacp::run_playlist_listing(Some(name)));
+                }
+            }
+            [flag, name] if flag == "--dacp-play-playlist" => {
+                if let Some(name) = name.to_str().filter(|name| !name.is_empty()) {
+                    return finish(dacp::run_playlist(name));
                 }
             }
             [flag] if flag == "--dacp-volumes" => return finish(dacp::run_volume_snapshot()),
@@ -204,9 +211,10 @@ fn main() -> ExitCode {
             }
             result
         }
-        Command::PlayPlaylist(_) | Command::CheckPlaylist(_) if use_dacp() => {
-            Err("Playlist commands require the Windows compatibility backend.".into())
+        Command::PlayPlaylist(_) if use_dacp() => {
+            Err("Use --dacp-play-playlist NAME for DACP playlist qualification.".into())
         }
+        Command::CheckPlaylist(name) if use_dacp() => dacp::check_playlist(&name),
         request => run(request),
     };
     finish(result)

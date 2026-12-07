@@ -42,7 +42,7 @@ The explicit DACP shuffle qualification command verifies the reported shuffle pr
 
 ![A playlist routine activates a virtual light bulb. HA Bridge runs an SSH command and iTunesHA reveals the named playlist and plays its first track through COM.](images/playlist-selection.svg)
 
-Quote the entire `playlist=NAME` argument when the name contains spaces. iTunesHA looks up ordinary and Smart Playlists by name through COM. If the playlist exists, the command reveals it and invokes `PlayFirstTrack`. An unsuccessful lookup returns an error before playback changes.
+Quote the entire `playlist=NAME` argument when the name contains spaces. On the Windows compatibility backend, iTunesHA looks up ordinary and Smart Playlists by name through COM. If the playlist exists, the command reveals it and invokes `PlayFirstTrack`. An unsuccessful lookup returns an error before playback changes. The DACP qualification command `--dacp-play-playlist NAME` uses an exact name and asks iTunes to start from the first music item. See the [DACP qualification notes](DACP.md#playlist-browsing-and-playback-research).
 
 ## Speaker selection
 

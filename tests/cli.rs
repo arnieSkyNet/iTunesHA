@@ -39,6 +39,9 @@ fn mixed_or_malformed_requests_fail_before_itunes() {
         &["--dacp-playlists", "action=Play"],
         &["--dacp-playlist-first-item"],
         &["--dacp-playlist-first-item", ""],
+        &["--dacp-play-playlist"],
+        &["--dacp-play-playlist", ""],
+        &["--dacp-play-playlist", "Example", "action=Play"],
     ] {
         let output = cli(args);
         assert_eq!(output.status.code(), Some(2));
