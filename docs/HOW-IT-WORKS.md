@@ -36,13 +36,13 @@ The candidate exposes explicit DACP qualification commands for Next and Previous
 
 ![A shuffle routine activates a virtual light bulb and HA Bridge runs the command over SSH. iTunesHA changes the current playlist’s shuffle setting through COM.](images/shuffle.svg)
 
-The explicit DACP shuffle qualification command verifies the reported shuffle property. Per-playlist parity remains open. On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
+The explicit DACP shuffle qualification command verifies the reported shuffle property. On the tested iTunes host, switching between ordinary and Smart Playlists carried the new shuffle setting across both contexts. On the Windows compatibility backend, `action=Shuffle` reads and inverts the shuffle setting on the current playlist. Each successful invocation flips the setting once.
 
 ## Playlist selection
 
 ![A playlist routine activates a virtual light bulb. HA Bridge runs an SSH command and iTunesHA reveals the named playlist and plays its first track through COM.](images/playlist-selection.svg)
 
-Quote the entire `playlist=NAME` argument when the name contains spaces. On the Windows compatibility backend, iTunesHA looks up ordinary and Smart Playlists by name through COM. If the playlist exists, the command reveals it and invokes `PlayFirstTrack`. An unsuccessful lookup returns an error before playback changes. The DACP qualification command `--dacp-play-playlist NAME` uses an exact name and asks iTunes to start from the first music item. See the [DACP qualification notes](DACP.md#playlist-browsing-and-playback-research).
+Quote the entire `playlist=NAME` argument when the name contains spaces. On the Windows compatibility backend, iTunesHA looks up ordinary and Smart Playlists by name through COM. If the playlist exists, the command reveals it and invokes `PlayFirstTrack`. An unsuccessful lookup returns an error before playback changes. With a paired DACP profile, the same `playlist=NAME` command uses an exact name and asks iTunes to start from the first music item. See the [DACP qualification notes](DACP.md#playlist-browsing-and-playback-research).
 
 ## Speaker selection
 

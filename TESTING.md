@@ -32,6 +32,20 @@ The transport tests restored the original playback identity, paused playhead and
 
 The table contains individual native Linux samples. Audible activation still requires a listener. The owner-reported complete CLI measurement was 208 to 293 milliseconds, the audible baseline was 6 to 8 seconds and the audible target is 1 to 3 seconds.
 
+## iTunes 12.13.12.3 upgrade and playback checks
+
+The native Linux client authenticated with its retained PIN pairing after the Windows iTunes application was terminated, upgraded from 12.13.10.3 and reopened. Paired player status, speaker and volume reads, and the library catalogue succeeded. Six concurrent read processes sharing the same profile completed successfully. The upgrade run ended in paused state 3 and the reported speaker and volume snapshot matched the initial snapshot.
+
+| Case | Live observation |
+| --- | --- |
+| Named ordinary and Smart Playlists | The normal `playlist=NAME` command started the first item of each sampled playlist. All 14 following ordinary entries and all six following Smart entries matched the catalogue in order. The player status omitted the playlist container ID. |
+| Command time | The Smart and ordinary playlist invocations completed in about 874 and 1,024 milliseconds respectively. These samples include command execution and player read-back. Audible onset was unmeasured. |
+| Next and Previous | Both navigated to the expected track while playing. Navigation from a paused queue selected a different track and remained non-playing. Starting from state 3, iTunes reported state 2 after navigation. Explicit Play resumed playback. |
+| Shuffle | The property toggled and was restored while playing and while paused. The changed value carried across the two playlists in both directions. |
+| Library selection research | An exact artist query returned matching entries. The sampled track-name and album queries returned no matches in that request form. A single-track cue returned HTTP and DMAP status 200 without verified playback of the requested track. |
+
+Earlier HTTP timeouts coincided with an operator-observed software update dialogue. Restart and upgrade restored service with the retained pairing. The effect of dismissing the dialogue alone and the behaviour of missing-file notifications remain unverified.
+
 ## v0.3.0 direct DACP qualification
 
 An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 6 to 8 seconds and the target is 1 to 3 seconds. Supervised listening is pending.

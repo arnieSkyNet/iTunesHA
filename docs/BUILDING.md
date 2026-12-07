@@ -27,6 +27,8 @@ Build natively with Rust and a platform linker. The command parser and DACP clie
 | Linux x64 or ARM64 | `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu` | Native x86_64 build and automated suite. ARM64 remains a candidate. |
 | macOS Intel or Apple silicon | `x86_64-apple-darwin` or `aarch64-apple-darwin` | Candidate targets. |
 
+Native Linux DACP playback and retained pairing were verified against classic 32-bit iTunes 12.13.12.3 for Windows after an upgrade from 12.13.10.3. See the [test record](../TESTING.md#itunes-1213123-upgrade-and-playback-checks) for the tested commands and compatibility differences.
+
 For 32-bit Raspberry Pi OS, confirm the running userland with `getconf LONG_BIT` and `dpkg --print-architecture`. Expect 32 and armhf. A Bookworm-compatible ARM hard-float linker and sysroot are needed for cross-compilation. On a native ARMv7 Rust toolchain, run:
 
     cargo fmt --check

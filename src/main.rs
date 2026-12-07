@@ -211,9 +211,7 @@ fn main() -> ExitCode {
             }
             result
         }
-        Command::PlayPlaylist(_) if use_dacp() => {
-            Err("Use --dacp-play-playlist NAME for DACP playlist qualification.".into())
-        }
+        Command::PlayPlaylist(name) if use_dacp() => dacp::run_playlist(&name),
         Command::CheckPlaylist(name) if use_dacp() => dacp::check_playlist(&name),
         request => run(request),
     };
