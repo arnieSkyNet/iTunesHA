@@ -1,0 +1,129 @@
+name: Build iTunesHA v0.3.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Distribution target
+        type: choice
+        required: true
+        default: linux-armv7-hardfloat
+        options:
+          - linux-armv7-hardfloat
+          - linux-x86_64
+          - linux-arm64
+          - windows-x86
+          - windows-x64
+          - macos-intel
+          - macos-apple-silicon
+          - all
+
+permissions:
+  contents: read
+
+env:
+  ITUNESHA_VERSION: '0.3.0'
+  RUST_TOOLCHAIN: '1.98.1'
+
+jobs:
+  plan:
+    name: Select platforms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Select requested targets
+        id: plan
+        shell: bash
+        env:
+          REQUESTED_TARGET: ${{ inputs.target }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          targets = {
+              "windows-x86": ("windows-2025", "i686-pc-windows-msvc"),
+              "windows-x64": ("windows-2025", "x86_64-pc-windows-msvc"),
+              "linux-x86_64": ("ubuntu-24.04", "x86_64-unknown-linux-gnu"),
+              "linux-armv7-hardfloat": ("ubuntu-24.04", "armv7-unknown-linux-gnueabihf"),
+              "linux-arm64": ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu"),
+              "macos-intel": ("macos-15-intel", "x86_64-apple-darwin"),
+              "macos-apple-silicon": ("macos-15", "aarch64-apple-darwin"),
+          }
+          requested = os.environ["REQUESTED_TARGET"]
+          selected = targets if requested == "all" else {requested: targets[requested]}
+          matrix = {"include": [
+              {"name": name, "runner": runner, "triple": triple}
+              for name, (runner, triple) in selected.items()
+          ]}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"matrix={json.dumps(matrix, separators=(',', ':'))}", file=output)
+          PY
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.triple }}
+      DISTRIBUTION: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check package version
+        run: python .github/scripts/package-build.py check-version
+
+      - name: Set up Rust target
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+            --component clippy --component rustfmt --target "$TARGET"
+
+      - name: Set up the ARMv7 Bookworm linker
+        if: matrix.name == 'linux-armv7-hardfloat'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+          bash .github/scripts/prepare-armv7.sh
+
+      - name: Check formatting and Clippy
+        run: |
+          cargo +"$RUST_TOOLCHAIN" fmt --check
+          cargo +"$RUST_TOOLCHAIN" clippy --locked --all-targets --target "$TARGET" -- -D warnings
+
+      - name: Run automated tests
+        if: matrix.name != 'linux-armv7-hardfloat'
+        run: cargo +"$RUST_TOOLCHAIN" test --locked --all-targets --target "$TARGET"
+
+      - name: Build release executable
+        run: cargo +"$RUST_TOOLCHAIN" build --locked --release --target "$TARGET"
+
+      - name: Verify ARMv7 ABI and glibc imports
+        if: matrix.name == 'linux-armv7-hardfloat'
+        run: bash .github/scripts/verify-armv7.sh "target/$TARGET/release/itunesha"
+
+      - name: Package executable and checksum
+        run: python .github/scripts/package-build.py package
+
+      - name: Upload archive and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: itunesha-v${{ env.ITUNESHA_VERSION }}-${{ matrix.name }}
+          path: dist/itunesha-v${{ env.ITUNESHA_VERSION }}-${{ matrix.name }}.*
+          if-no-files-found: error
+          compression-level: 0
