@@ -746,6 +746,34 @@ impl<'a> Client<'a> {
         self.control("playstatusupdate", "&revision-number=0", true)
     }
 
+    fn player_state(&mut self) -> Result<u64, String> {
+        let body = self.playback_status()?;
+        number(required(&container(&body, b"cmst")?, b"caps")?)
+    }
+
+    fn pause_if_playing(&mut self) -> Result<(), String> {
+        match self.player_state()? {
+            2 | 3 => return Ok(()),
+            4 => self.control("pause", "", false)?,
+            _ => return Err("Cannot pause an unknown or transitional playback state.".into()),
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match self.player_state() {
+                Ok(2 | 3) => return Ok(()),
+                Ok(4) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                _ => {
+                    return Err(
+                        "DACP pause outcome is unverified. Read playback state before retrying."
+                            .into(),
+                    );
+                }
+            }
+        }
+    }
+
     fn playback_snapshot(&mut self) -> Result<(), String> {
         let body = self.playback_status()?;
         let items = container(&body, b"cmst")?;
@@ -770,18 +798,13 @@ impl<'a> Client<'a> {
     fn transport(&mut self, action: Transport) -> Result<(), String> {
         let endpoint = match action {
             Transport::Play => "play",
-            Transport::TogglePlayback => {
-                let body = self.playback_status()?;
-                match number(required(&container(&body, b"cmst")?, b"caps")?)? {
-                    4 => "pause",
-                    2 | 3 => "play",
-                    _ => {
-                        return Err(
-                            "Cannot toggle an unknown or transitional playback state.".into()
-                        );
-                    }
+            Transport::TogglePlayback => match self.player_state()? {
+                4 => "pause",
+                2 | 3 => "play",
+                _ => {
+                    return Err("Cannot toggle an unknown or transitional playback state.".into());
                 }
-            }
+            },
             Transport::Next => "nextitem",
             Transport::Previous => "previtem",
             Transport::ToggleShuffle => return self.toggle_shuffle(),
@@ -825,6 +848,12 @@ pub fn run_playback_snapshot() -> Result<(), String> {
     let directory = profile()?;
     let _lock = lock(&directory)?;
     with_client(&directory, |client| client.playback_snapshot())
+}
+
+pub fn run_pause_if_playing() -> Result<(), String> {
+    let directory = profile()?;
+    let _lock = lock(&directory)?;
+    with_client(&directory, |client| client.pause_if_playing())
 }
 
 fn with_library_client<T>(
@@ -935,6 +964,30 @@ mod tests {
     }
 
     const LOGIN: &[u8] = b"mlog\0\0\0\x0cmlid\0\0\0\x04\0\0\0\x01";
+
+    #[test]
+    fn guarded_pause_writes_once_when_playing_and_skips_when_paused() {
+        const PLAYING: &[u8] = b"cmst\0\0\0\x09caps\0\0\0\x01\x04";
+        const PAUSED: &[u8] = b"cmst\0\0\0\x09caps\0\0\0\x01\x03";
+        let requests = fake_itunes(
+            vec![
+                (200, LOGIN),
+                (200, PLAYING),
+                (204, b""),
+                (200, PAUSED),
+                (200, PAUSED),
+                (204, b""),
+            ],
+            |credential| {
+                let mut client = Client::login(credential).unwrap();
+                client.pause_if_playing().unwrap();
+                client.pause_if_playing().unwrap();
+                client.close();
+            },
+        );
+        assert_eq!(requests.iter().filter(|r| r.contains("/pause?")).count(), 1);
+        assert!(requests[2].starts_with("GET /ctrl-int/1/pause?"));
+    }
 
     #[test]
     fn fresh_pairing_retries_the_same_login_after_http_503() {

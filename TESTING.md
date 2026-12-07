@@ -52,6 +52,10 @@ Earlier HTTP timeouts coincided with an operator-observed software update dialog
 
 An ARMv7 client reached the PIN confirmation in iTunes 12.13.12.3, then received HTTP 503 during its first authenticated login and left no saved profile. An unauthorised synthetic login returned the same status from both ARMv7 and x86_64. The revised client kept the discovery advertisement active during verification and used bounded login-only retries. A fresh ARMv7 pairing then saved an owner-only profile, and subsequent independent processes authenticated with it. The two changes were qualified together, so the live result cannot distinguish the effect of the advertisement lifetime from the retry window.
 
+### Native ARMv7 production migration
+
+Manual acceptance on the ARMv7 host confirmed exact-name speaker selection and audible playlist playback. One named playlist invocation completed in 1.800 seconds. The production bridge verified all seven migrated action mappings through its running service, and the device IDs and unique IDs matched the backup. The independent pairing authenticated across separate service-account processes. The shutdown pause step paused playing iTunes and skipped a second pause. The test exercised the isolated pause step. The rollback rehearsal restored the original action mappings and shutdown hook, reloaded the bridge and then reapplied the native configuration. Reported speaker selection and volumes matched their initial snapshot after verification.
+
 ## v0.3.0 direct DACP qualification
 
 An independent PIN-paired diagnostic client reached classic 32-bit Windows iTunes directly. Speaker discovery took 4.26–30.28 ms. Changed selection read-back took about 0.18–2.95 seconds across the measured cases. The unchanged diagnostic write and read-back took 41.80 ms. The diagnostic restored the original selection and paused playhead. The reported audible baseline was 6 to 8 seconds and the target is 1 to 3 seconds. Supervised listening is pending.

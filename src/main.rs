@@ -27,6 +27,7 @@ const HELP: &str = "Usage: itunesha action=Play|Pause|Next|Previous|Shuffle
        itunesha --set-group KEY SELECTOR... | --remove-group KEY | --list-groups
        itunesha --discover-dacp | --pair-dacp HOST [PORT] | --import-dacp FILE
        itunesha --dacp-status | --dacp-volumes | --dacp-transport Next|Previous|Shuffle
+       itunesha --dacp-pause-if-playing
        itunesha --dacp-playlists | --dacp-playlist-first-item NAME
        itunesha --dacp-play-playlist NAME
        itunesha --show-config | --help | --version
@@ -112,6 +113,7 @@ fn main() -> ExitCode {
     }
     if args.iter().any(|arg| {
         arg == "--dacp-status"
+            || arg == "--dacp-pause-if-playing"
             || arg == "--dacp-volumes"
             || arg == "--dacp-transport"
             || arg == "--dacp-playlists"
@@ -120,6 +122,9 @@ fn main() -> ExitCode {
     }) {
         match args.as_slice() {
             [flag] if flag == "--dacp-status" => return finish(dacp::run_playback_snapshot()),
+            [flag] if flag == "--dacp-pause-if-playing" => {
+                return finish(dacp::run_pause_if_playing());
+            }
             [flag] if flag == "--dacp-playlists" => {
                 return finish(dacp::run_playlist_listing(None));
             }
